@@ -15,7 +15,7 @@ The Home Assistant side of [Food Archiver](https://food.social-archive.org/?lang
 - A fridge map image entity and a dashboard card (`custom:food-archiver-card`) with each shelf and what is on it.
 - Actions for automations: `food_archiver.used_up`, `low`, `discard`, `move`, `edit`, `add_shopping`, and places and shelves.
 
-**The panel** (`panel/`, optional): a 10.3" e-ink touch screen ([Seeed reTerminal E1003](https://www.seeedstudio.com/)) that shows
+**The panel** (`panel/`, optional): a 10.3" e-ink touch screen, the [Seeed reTerminal E1003](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html) in the photos, that shows
 
 - the fridge as a map or a list, soonest to expire first,
 - each item, with Used up, Running low, Move and Throw out right on the screen,
@@ -65,6 +65,10 @@ You need Home Assistant OS (or another install where Home Assistant can run `pyt
 
 The firmware keeps Wi-Fi in light sleep and turns it off below 20 % battery (it then wakes every 30 minutes and on a touch); below 5 % it shows a "battery empty" screen and sleeps, checking every 10 minutes (or when you press the green button) whether it is plugged in again.
 
+## Other screens and devices
+
+The firmware and the screens are made for the reTerminal E1003 (10.3", 1872 × 1404, 16 grey levels), the panel in the photos. Want another screen size or device? [Open an issue](https://github.com/hyungyunlim/ha-food-archiver/issues) or send a pull request, and we will add more over time.
+
 ## Known limits
 
 - The dashboard card and the panel's own "battery empty" screen are in Korean for now. Entity names and the setup flow follow Home Assistant's language (English or Korean); the panel's screens follow the household's language in the app.
@@ -98,7 +102,7 @@ MIT (see `LICENSE`), except `panel/esphome/components/it8951/`, a modified copy 
 - 냉장고 지도 이미지와 대시보드 카드(`custom:food-archiver-card`): 칸마다 무엇이 있는지.
 - 자동화에 쓰는 동작: `food_archiver.used_up`, `low`, `discard`, `move`, `edit`, `add_shopping`, 보관 장소·칸 고치기.
 
-**패널** (`panel/`, 선택): 10.3인치 e-ink 터치 화면 Seeed reTerminal E1003에
+**패널** (`panel/`, 선택): 사진 속 10.3인치 e-ink 터치 화면 [Seeed reTerminal E1003](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html)에
 
 - 냉장고를 지도나 목록으로, 곧 끝나는 것부터,
 - 품목마다 다 씀·조금 남음·이동·버림을 그 자리에서,
@@ -125,6 +129,10 @@ Home Assistant OS(또는 셸 명령으로 `python3`를 돌릴 수 있는 설치)
 3. 패널의 초록 버튼을 누르면 우리 집 냉장고가 뜹니다. 글자 크기·처음 화면·타이머 소리·전원은 패널의 **설정** 화면에 있습니다.
 
 배터리로 쓸 때 펌웨어는 와이파이를 얕게 재우고, 20% 아래에서는 와이파이를 끄고 30분마다·누를 때만 붙습니다. 5% 아래에서는 "배터리가 다 됐어요" 화면을 띄우고 깊이 자다가 10분마다(또는 초록 버튼으로) 전원이 꽂혔는지 봅니다.
+
+### 다른 화면·기기
+
+펌웨어와 화면은 사진 속 패널인 reTerminal E1003(10.3인치, 1872 × 1404, 16단계 회색)에 맞춰 만들었습니다. 다른 화면 크기나 기기도 쓰고 싶다면 [이슈](https://github.com/hyungyunlim/ha-food-archiver/issues)로 알려 주시거나 PR을 보내 주세요. 하나씩 더해 가겠습니다.
 
 ### 알아 둘 것
 
