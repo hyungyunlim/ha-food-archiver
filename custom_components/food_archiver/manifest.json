@@ -1,7 +1,7 @@
 {
   "domain": "food_archiver",
   "name": "Food Archiver",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "config_flow": true,
   "documentation": "https://github.com/hyungyunlim/ha-food-archiver",
   "issue_tracker": "https://github.com/hyungyunlim/ha-food-archiver/issues",

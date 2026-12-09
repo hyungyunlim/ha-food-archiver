@@ -18,7 +18,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError, 
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import CONF_TOKEN, CONF_URL, DOMAIN, EVENT_CHANGED, REASONS, RECIPES_INTERVAL, SCAN_INTERVAL
+from .const import CONF_TOKEN, CONF_URL, DOMAIN, EVENT_CHANGED, REASONS, RECIPES_INTERVAL, SCAN_INTERVAL, tr
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -108,15 +108,16 @@ class FoodArchiverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             status, body = await self.request(method, path, json=json, data=data, headers=headers)
         except InvalidAuth as err:
-            raise HomeAssistantError("서버가 기기 토큰을 받지 않아요(401).") from err
+            raise HomeAssistantError(tr(self.hass, "서버가 기기 토큰을 받지 않아요(401).", "The server did not accept the device token (401).")) from err
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise HomeAssistantError(f"서버에 닿지 않아요: {err}") from err
+            raise HomeAssistantError(tr(self.hass, f"서버에 닿지 않아요: {err}", f"Can't reach the server: {err}")) from err
         if status == 404:
-            raise ServiceValidationError(f"서버에 없어요: {body.get('error') if isinstance(body, dict) else status}")
+            missing = body.get("error") if isinstance(body, dict) else status
+            raise ServiceValidationError(tr(self.hass, f"서버에 없어요: {missing}", f"Not found on the server: {missing}"))
         if status == 409 and isinstance(body, dict) and body.get("error") in REASONS:
-            raise ServiceValidationError(REASONS[body["error"]])
+            raise ServiceValidationError(tr(self.hass, *REASONS[body["error"]]))
         if status >= 400:
-            raise HomeAssistantError(f"서버가 거절했어요({status}): {body}")
+            raise HomeAssistantError(tr(self.hass, f"서버가 거절했어요({status}): {body}", f"The server refused ({status}): {body}"))
         if not (isinstance(body, dict) and body.get("changed") is False):
             # 이벤트 먼저: 패널 sync(패키지 자동화)가 보드 다시 읽기(약 1초)와 같이 돈다
             self.hass.bus.async_fire(EVENT_CHANGED, {"method": method, "path": path})

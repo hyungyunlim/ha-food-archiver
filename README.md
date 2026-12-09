@@ -71,7 +71,7 @@ The firmware and the screens are made for the reTerminal E1003 (10.3", 1872 × 1
 
 ## Known limits
 
-- The dashboard card and the panel's own "battery empty" screen are in Korean for now. Entity names and the setup flow follow Home Assistant's language (English or Korean); the panel's screens follow the household's language in the app.
+- The panel's own "battery empty" screen is in Korean for now. Entity names, the setup flow and the dashboard card follow Home Assistant's language (English or Korean); the panel's screens follow the household's language in the app.
 - `panel.py` finds the LAN address on Home Assistant OS, where Home Assistant runs with host networking; elsewhere, set `lan` in `settings.json`.
 - Up to three cooking timers run at once.
 
@@ -136,7 +136,7 @@ Home Assistant OS(또는 셸 명령으로 `python3`를 돌릴 수 있는 설치)
 
 ### 알아 둘 것
 
-- 대시보드 카드와 패널이 직접 그리는 "배터리가 다 됐어요" 화면은 아직 한국어만 있습니다. 엔터티 이름과 설정 화면은 HA 언어를, 패널 화면은 앱의 가구 언어를 따릅니다.
+- 패널이 직접 그리는 "배터리가 다 됐어요" 화면은 아직 한국어만 있습니다. 엔터티 이름과 설정 화면, 대시보드 카드는 HA 언어를, 패널 화면은 앱의 가구 언어를 따릅니다.
 - `panel.py`가 주소를 스스로 찾는 것은 HA가 호스트 네트워크로 도는 Home Assistant OS에서입니다. 그 밖에는 `settings.json`에 `lan`을 적어 주세요.
 - 요리 타이머는 동시에 셋까지입니다.
 

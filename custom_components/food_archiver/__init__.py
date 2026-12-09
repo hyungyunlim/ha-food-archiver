@@ -29,7 +29,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.http import KEY_HASS
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CHANNELS, DOMAIN
+from .const import CHANNELS, DOMAIN, tr
 from .coordinator import FoodArchiverCoordinator, InvalidAuth
 
 PLATFORMS = [Platform.SENSOR, Platform.TODO, Platform.IMAGE]
@@ -45,8 +45,12 @@ def _coordinator(hass: HomeAssistant) -> FoodArchiverCoordinator:
     # ponytail: 집에 서버 하나라 처음 불러온 항목을 쓴다. 여러 개가 되면 서비스에 entry_id를 받는다.
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     if not entries:
-        raise ServiceValidationError("Food Archiver가 아직 불러와지지 않았어요.")
+        raise ServiceValidationError(_not_loaded(hass))
     return entries[0].runtime_data
+
+
+def _not_loaded(hass: HomeAssistant) -> str:
+    return tr(hass, "Food Archiver가 아직 불러와지지 않았어요.", "Food Archiver isn't loaded yet.")
 
 
 ITEM = {vol.Required("item_id"): cv.string}
@@ -139,7 +143,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: FoodArchiverConfigEntry
 def ws_board(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     if not entries:
-        connection.send_error(msg["id"], "not_loaded", "Food Archiver가 아직 불러와지지 않았어요.")
+        connection.send_error(msg["id"], "not_loaded", _not_loaded(hass))
         return
     connection.send_result(msg["id"], entries[0].runtime_data.data)
 
@@ -149,7 +153,7 @@ def ws_board(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
 def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     if not entries:
-        connection.send_error(msg["id"], "not_loaded", "Food Archiver가 아직 불러와지지 않았어요.")
+        connection.send_error(msg["id"], "not_loaded", _not_loaded(hass))
         return
     coordinator: FoodArchiverCoordinator = entries[0].runtime_data
 
@@ -168,15 +172,15 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 async def ws_places(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     if not entries:
-        connection.send_error(msg["id"], "not_loaded", "Food Archiver가 아직 불러와지지 않았어요.")
+        connection.send_error(msg["id"], "not_loaded", _not_loaded(hass))
         return
     try:
         status, body = await entries[0].runtime_data.request("GET", "/places")
     except (InvalidAuth, aiohttp.ClientError, TimeoutError) as err:
-        connection.send_error(msg["id"], "unreachable", f"서버에 닿지 않아요: {err!r}")
+        connection.send_error(msg["id"], "unreachable", tr(hass, f"서버에 닿지 않아요: {err!r}", f"Can't reach the server: {err!r}"))
         return
     if status != 200 or not isinstance(body, dict):
-        connection.send_error(msg["id"], "server_error", f"보관 장소를 읽지 못했어요({status}).")
+        connection.send_error(msg["id"], "server_error", tr(hass, f"보관 장소를 읽지 못했어요({status}).", f"Couldn't read storage places ({status})."))
         return
     connection.send_result(msg["id"], body)
 
@@ -204,22 +208,22 @@ class ProductImageView(HomeAssistantView):
 
     async def get(self, request, product_id: str):  # noqa: ANN001, ANN201
         if not re.fullmatch(r"[0-9a-f-]{36}", product_id):
-            return self.json_message("상품 id가 맞지 않아요.", 400)
+            return self.json_message(tr(request.app[KEY_HASS], "상품 id가 맞지 않아요.", "Bad product id."), 400)
         try:
             status, body = await _coordinator(request.app[KEY_HASS]).request("GET", f"/products/{product_id}/image")
         except Exception as err:  # noqa: BLE001
             return self.json_message(str(err), 502)
         if status != 200 or not isinstance(body, bytes):
-            return self.json_message("사진이 없어요.", 404)
+            return self.json_message(tr(request.app[KEY_HASS], "사진이 없어요.", "No photo."), 404)
         # 같은 상품 사진을 바꿔도 주소가 같아 브라우저 캐시를 쓰지 않게(카드는 메모리에 둠)
         return web.Response(body=body, content_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
 
     async def post(self, request, product_id: str):  # noqa: ANN001, ANN201
         if not re.fullmatch(r"[0-9a-f-]{36}", product_id):
-            return self.json_message("상품 id가 맞지 않아요.", 400)
+            return self.json_message(tr(request.app[KEY_HASS], "상품 id가 맞지 않아요.", "Bad product id."), 400)
         body = await request.read()
         if len(body) > MAX_IMAGE_BYTES:
-            return self.json_message("1MB 이하 JPEG만 받아요.", 413)
+            return self.json_message(tr(request.app[KEY_HASS], "1MB 이하 JPEG만 받아요.", "Only JPEGs up to 1 MB."), 413)
         hass = request.app[KEY_HASS]
         try:
             result = await _coordinator(hass).act("PUT", f"/products/{product_id}/image", data=body, headers={"Content-Type": "image/jpeg"})

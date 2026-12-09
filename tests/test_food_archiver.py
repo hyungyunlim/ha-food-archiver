@@ -186,6 +186,10 @@ async def test_places(hass, aioclient_mock, hass_ws_client):
     assert (await call("add_zone", place_id="p9", name="냉동 칸", column="냉동", kind="freezer"))[2] == {"name": "냉동 칸", "col": "냉동", "kind": "freezer"}
     assert await call("rename_zone", zone_id="z9", name="맨 위") == ("PATCH", "/zones/z9", {"name": "맨 위"})
 
+    # 까닭은 HA 언어로: 시험 HA는 영어, 한국어로 바꾸면 한국어
+    with pytest.raises(ServiceValidationError, match="still holds items"):
+        await hass.services.async_call(DOMAIN, "remove_zone", {"zone_id": "z9"}, blocking=True)
+    hass.config.language = "ko"
     with pytest.raises(ServiceValidationError, match="재고가 있어서"):
         await hass.services.async_call(DOMAIN, "remove_zone", {"zone_id": "z9"}, blocking=True)
     with pytest.raises(ServiceValidationError, match="첫 장소"):
