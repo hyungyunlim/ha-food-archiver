@@ -1,0 +1,138 @@
+used_up:
+  fields:
+    item_id:
+      required: true
+      selector:
+        text:
+    shop:
+      default: false
+      selector:
+        boolean:
+low:
+  fields:
+    item_id:
+      required: true
+      selector:
+        text:
+discard:
+  fields:
+    item_id:
+      required: true
+      selector:
+        text:
+move:
+  fields:
+    item_id:
+      required: true
+      selector:
+        text:
+    zone_id:
+      selector:
+        text:
+edit:
+  fields:
+    item_id:
+      required: true
+      selector:
+        text:
+    expires_at:
+      selector:
+        date:
+    quantity:
+      selector:
+        number:
+          min: 0
+          max: 9999
+          step: any
+          mode: box
+add_shopping:
+  fields:
+    text:
+      selector:
+        text:
+    product_id:
+      selector:
+        text:
+    channel:
+      default: any
+      selector:
+        select:
+          translation_key: channel
+          options:
+            - coupang
+            - oasis
+            - hansalim
+            - kurly
+            - costco
+            - any
+add_place:
+  fields:
+    template:
+      required: true
+      selector:
+        select:
+          translation_key: place_template
+          custom_value: true
+          options:
+            - side_by_side
+            - four_door
+            - two_door
+            - kimchi
+            - pantry
+    name:
+      selector:
+        text:
+rename_place:
+  fields:
+    place_id:
+      required: true
+      selector:
+        text:
+    name:
+      required: true
+      selector:
+        text:
+remove_place:
+  fields:
+    place_id:
+      required: true
+      selector:
+        text:
+add_zone:
+  fields:
+    place_id:
+      required: true
+      selector:
+        text:
+    name:
+      required: true
+      selector:
+        text:
+    column:
+      required: true
+      selector:
+        text:
+    kind:
+      selector:
+        select:
+          translation_key: storage_kind
+          options:
+            - fridge
+            - freezer
+            - room
+rename_zone:
+  fields:
+    zone_id:
+      required: true
+      selector:
+        text:
+    name:
+      required: true
+      selector:
+        text:
+remove_zone:
+  fields:
+    zone_id:
+      required: true
+      selector:
+        text:

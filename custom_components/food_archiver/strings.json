@@ -1,0 +1,301 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Food Archiver",
+        "description": "Leave the token empty to connect with the Food Archiver app: the next screen shows a QR code to scan with your phone. If you already have an HA device token, enter it here.",
+        "data": {
+          "url": "Server URL",
+          "token": "HA device token (optional)"
+        }
+      },
+      "pair": {
+        "title": "Connect with the app",
+        "description": "In the Food Archiver app, open **Settings → Connect a device** and scan this QR code, or enter the code **{code}**. After you connect it in the app, select the button below. The code works for 5 minutes.",
+        "data": {
+          "qr": "QR code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnect Food Archiver",
+        "description": "The server at {url} no longer accepts this Home Assistant (it may have been disconnected in the app). Leave the token empty to reconnect with the app: the next screen shows a QR code to scan with your phone. If you have an HA device token, enter it here.",
+        "data": {
+          "token": "HA device token (optional)"
+        }
+      },
+      "reconfigure": {
+        "title": "Change connection",
+        "description": "Change the server URL or connect again. Leave the token empty to connect with the app: the next screen shows a QR code to scan with your phone. The old connection stays under Home Assistant on the app's Family screen; disconnect it there.",
+        "data": {
+          "url": "Server URL",
+          "token": "HA device token (optional)"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "The server rejected this token.",
+      "cannot_connect": "Can't reach the server.",
+      "pair_pending": "Not connected yet. Scan the QR code in the app and connect, then try again.",
+      "pair_expired": "The code expired. Scan the new QR code below."
+    },
+    "abort": {
+      "already_configured": "This server is already added.",
+      "reauth_successful": "Reconnected.",
+      "reconfigure_successful": "Connection changed."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "expiring": {
+        "name": "Expiring soon"
+      },
+      "low": {
+        "name": "Running low"
+      },
+      "waiting": {
+        "name": "Waiting for confirmation"
+      },
+      "shopping": {
+        "name": "Shopping list"
+      },
+      "stock": {
+        "name": "Stock"
+      },
+      "recipes": {
+        "name": "Recipes ready to cook"
+      }
+    },
+    "todo": {
+      "shopping_coupang": {
+        "name": "Coupang shopping"
+      },
+      "shopping_oasis": {
+        "name": "Oasis shopping"
+      },
+      "shopping_hansalim": {
+        "name": "Hansalim shopping"
+      },
+      "shopping_kurly": {
+        "name": "Kurly shopping"
+      },
+      "shopping_costco": {
+        "name": "Costco shopping"
+      },
+      "shopping_walmart": {
+        "name": "Walmart shopping"
+      },
+      "shopping_target": {
+        "name": "Target shopping"
+      },
+      "shopping_instacart": {
+        "name": "Instacart shopping"
+      },
+      "shopping_any": {
+        "name": "Anywhere shopping"
+      }
+    },
+    "image": {
+      "panel_map": {
+        "name": "Fridge map"
+      }
+    }
+  },
+  "services": {
+    "used_up": {
+      "name": "Used up",
+      "description": "Mark a stock item as used up.",
+      "fields": {
+        "item_id": {
+          "name": "Item ID",
+          "description": "Stock item id from the board"
+        },
+        "shop": {
+          "name": "Add to shopping",
+          "description": "Add the same product to the shopping list."
+        }
+      }
+    },
+    "low": {
+      "name": "Running low",
+      "description": "Mark a stock item as running low.",
+      "fields": {
+        "item_id": {
+          "name": "Item ID",
+          "description": "Stock item id from the board"
+        }
+      }
+    },
+    "discard": {
+      "name": "Discard",
+      "description": "Mark a stock item as discarded.",
+      "fields": {
+        "item_id": {
+          "name": "Item ID",
+          "description": "Stock item id from the board"
+        }
+      }
+    },
+    "move": {
+      "name": "Move",
+      "description": "Move a stock item to another zone. Estimated expiry is re-estimated between fridge and freezer.",
+      "fields": {
+        "item_id": {
+          "name": "Item ID",
+          "description": "Stock item id from the board"
+        },
+        "zone_id": {
+          "name": "Zone ID",
+          "description": "Zone id from the board (places → columns → zones). Leave empty to move back to the inbox."
+        }
+      }
+    },
+    "edit": {
+      "name": "Edit",
+      "description": "Change the expiry date or quantity of a stock item. A date set here is kept as entered by a person.",
+      "fields": {
+        "item_id": {
+          "name": "Item ID",
+          "description": "Stock item id from the board"
+        },
+        "expires_at": {
+          "name": "Expiry date",
+          "description": "New expiry date. Null clears it (unknown)."
+        },
+        "quantity": {
+          "name": "Quantity",
+          "description": "New quantity. Null clears it (unknown)."
+        }
+      }
+    },
+    "add_shopping": {
+      "name": "Add to shopping",
+      "description": "Add an item to the shopping list.",
+      "fields": {
+        "text": {
+          "name": "Item",
+          "description": "For example: tofu. Either this or a product id is required."
+        },
+        "product_id": {
+          "name": "Product ID",
+          "description": "Product id of a stock item (board items) to buy again."
+        },
+        "channel": {
+          "name": "Store",
+          "description": "Where to buy it."
+        }
+      }
+    },
+    "add_place": {
+      "name": "Add storage place",
+      "description": "Add a storage place (fridge, pantry, kimchi fridge …) from a shape template, with its shelves.",
+      "fields": {
+        "template": {
+          "name": "Shape",
+          "description": "Shape template known to the server."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name of the place. Defaults to the template's name."
+        }
+      }
+    },
+    "rename_place": {
+      "name": "Rename storage place",
+      "description": "Change the name of a storage place.",
+      "fields": {
+        "place_id": {
+          "name": "Place ID",
+          "description": "Place id from the board (places)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "New name."
+        }
+      }
+    },
+    "remove_place": {
+      "name": "Remove storage place",
+      "description": "Remove an empty storage place. The first place cannot be removed.",
+      "fields": {
+        "place_id": {
+          "name": "Place ID",
+          "description": "Place id from the board (places)."
+        }
+      }
+    },
+    "add_zone": {
+      "name": "Add shelf",
+      "description": "Add a shelf (zone) to a column of a storage place.",
+      "fields": {
+        "place_id": {
+          "name": "Place ID",
+          "description": "Place id from the board (places)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Shelf name. Must be unique in the household."
+        },
+        "column": {
+          "name": "Column",
+          "description": "Column title. An existing column adds to its end; a new title starts a new column."
+        },
+        "kind": {
+          "name": "Kind",
+          "description": "Only needed for a new column."
+        }
+      }
+    },
+    "rename_zone": {
+      "name": "Rename shelf",
+      "description": "Change the name of a shelf (zone).",
+      "fields": {
+        "zone_id": {
+          "name": "Zone ID",
+          "description": "Zone id from the board (places → columns → zones)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "New name."
+        }
+      }
+    },
+    "remove_zone": {
+      "name": "Remove shelf",
+      "description": "Remove an empty shelf (zone).",
+      "fields": {
+        "zone_id": {
+          "name": "Zone ID",
+          "description": "Zone id from the board (places → columns → zones)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "channel": {
+      "options": {
+        "coupang": "Coupang",
+        "oasis": "Oasis",
+        "hansalim": "Hansalim",
+        "kurly": "Kurly",
+        "costco": "Costco",
+        "any": "Anywhere"
+      }
+    },
+    "place_template": {
+      "options": {
+        "side_by_side": "Side-by-side fridge",
+        "four_door": "4-door fridge",
+        "two_door": "2-door fridge",
+        "kimchi": "Kimchi fridge",
+        "pantry": "Pantry shelves"
+      }
+    },
+    "storage_kind": {
+      "options": {
+        "fridge": "Fridge",
+        "freezer": "Freezer",
+        "room": "Room temperature"
+      }
+    }
+  }
+}

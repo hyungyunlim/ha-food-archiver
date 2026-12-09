@@ -1,0 +1,1111 @@
+# Food Archiver 냉장고 패널(E1003): HA가 받아 둔 화면(.pb4)을 띄우고, 터치와 본체 버튼을 HA 이벤트로 보낸다.
+# 화면 고르기는 모두 HA(ha/food_archiver/panel.py, ha/packages/food_archiver.yaml)가 한다.
+# (P0 실험 1에서 시작. 시험 화면 넘기기는 P2 H4에서 걷어냄)
+# HA ESPHome 애드온의 /config/esphome/ 에 같은 이름으로 두고 컴파일한다(ESPHome 2026.10.1에서 확인).
+# 화면 핀·VCOM·온도는 it8951의 seeed-reterminal-e1003 모델 값을 그대로 쓴다
+# (CS 10, RST 12, BUSY 13, 전원 21·11, VCOM 1400, VCOM 레지스터 0x0002, 25℃ 고정, mirror_x).
+substitutions:
+  name: e1003-food-panel
+  friendly_name: E1003 Food Panel
+  # HA /config/www/food-archiver-p0/ 가 이 주소로 열린다(로그인 없이)
+  image_base: http://homeassistant.local:8123/local/food-archiver-p0
+  rotation: "0"       # 눕혀서 씀(가로 1872x1404, 패널 기본 방향). 180이면 위아래가 뒤집혀 보였음
+  grayscale: "true"   # false = 1비트 흑백(부분 갱신이 DU로 바뀌어 빨라짐)
+  # Food Archiver 서버(Workers)의 패널 기기 토큰. https:// 주소에만 Authorization 헤더로 붙인다.
+  panel_token: !secret food_archiver_panel_token
+  # 얕은 잠이 허용된 동안의 본 루프 간격(깨어 있을 때는 16). 길수록 덜 깨지만 HA가 보낸 호출을 받는 데 그만큼 늦을 수 있다.
+  idle_loop_ms: "250"
+  # 배터리 절전 단계(docs/p2-plan.md "배터리 절전 단계"). 절전 모드에서 지도를 새로 받으러 와이파이를 켜는 간격과,
+  # 꺼짐 모드의 깊은 잠에서 USB가 꽂혔는지 보러 깨는 간격(초). 꺼짐 안내 화면의 "10분"과 서버 알림 글도 같이 고친다.
+  eco_refresh: 30min
+  off_check_s: "600"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  # 켜지면 HA 자동화("패널이 다시 켜지면 지도")가 지금 냉장고 지도를 띄운다.
+  includes:
+    - <esp_pm.h>
+    - <esp_sleep.h>
+    - <driver/gpio.h>
+    - <soc/gpio_struct.h>
+    - <soc/gpio_periph.h>
+    - <soc/io_mux_reg.h>
+    - <esp_wifi.h>
+    - <driver/rtc_io.h>
+  # 배터리로 쓰기 2단계(얕은 잠): 할 일이 없으면 칩이 와이파이 연결을 유지한 채 공유기 신호 사이사이에 잔다(ESP-IDF 자동 light sleep).
+  # 화면은 e-ink라 그대로 보이고, HA가 보내는 화면도 그대로 받는다. 터치·버튼이 오면 깨어나 15초 동안은 지금처럼 완전히 깨어 있는다.
+  # 자는 동안에는 핀의 "변화"(에지) 인터럽트가 안 잡히므로:
+  #  - 버튼 셋은 인터럽트 없이 읽고(use_interrupt: false), 눌린 동안(LOW)에는 칩이 못 자게 깨우기 핀으로 건다.
+  #  - 터치 INT(GPIO2)는 깨어 있을 때는 gt911이 건 에지 인터럽트 그대로, 잘 때는 인터럽트를 끄고 레벨 깨우기로 바꾼다
+  #    (gpio_wakeup_enable이 그 핀의 인터럽트 종류를 레벨로 바꿔 버려서, 켜 둔 채로는 신호가 있는 내내 인터럽트가 몰아친다).
+  on_boot:
+    # 꺼짐 모드(배터리 없음, power_off)의 깊은 잠에서 시계로 깼으면: 화면·와이파이를 켜기 전에 충전 칩만 보고,
+    # USB가 아직 없으면 바로 다시 잔다(한 번에 0.5초쯤). I2C(1000)보다 뒤, 화면 칩 설정(400)·와이파이(250)보다 앞.
+    - priority: 900
+      then:
+        - lambda: |-
+            // 초록 버튼으로 깼어도 같다(USB를 꽂고 바로 켜고 싶을 때. 안 꽂혀 있으면 다시 잠)
+            const auto cause = esp_sleep_get_wakeup_cause();
+            if (cause == ESP_SLEEP_WAKEUP_TIMER || cause == ESP_SLEEP_WAKEUP_EXT1) {
+              rtc_gpio_deinit(GPIO_NUM_3);  // 자는 동안 RTC 핀으로 쓴 초록 버튼을 보통 핀으로
+              uint8_t st = 0;
+              if (id(charger).read_byte(0x08, &st) && !(st & 0x04)) {
+                // 누른 채 다시 자면 곧바로 또 깨므로 손을 뗄 때까지(3초까지) 기다린다
+                gpio_set_direction(GPIO_NUM_3, GPIO_MODE_INPUT);
+                gpio_pullup_en(GPIO_NUM_3);
+                for (int i = 0; i < 300 && gpio_get_level(GPIO_NUM_3) == 0; i++) delay(10);
+                // 1분 안에 끝나는 부팅이 이어지면 안전 모드로 들어가므로(10번), 정상으로 끝난 것으로 적고 잔다
+                id(safe_ctl).mark_successful();
+                // 아래 다섯 줄은 power_off의 끝과 같다
+                esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+                esp_sleep_enable_timer_wakeup(${off_check_s} * 1000000ULL);
+                rtc_gpio_pullup_en(GPIO_NUM_3);
+                rtc_gpio_pulldown_dis(GPIO_NUM_3);
+                esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);  // 자는 동안 초록 버튼의 풀업을 살려 둔다
+                esp_sleep_enable_ext1_wakeup(1ULL << GPIO_NUM_3, ESP_EXT1_WAKEUP_ANY_LOW);
+                esp_deep_sleep_start();
+              }
+            }
+            // 잘 때 꺼 둔 화면 보드 전원 핀을 푼다(잡아 둔 채면 화면 칩 설정이 켜지 못함). 잡은 적이 없으면 아무 일도 없다
+            gpio_hold_dis(GPIO_NUM_21);
+            gpio_hold_dis(GPIO_NUM_11);
+            gpio_deep_sleep_hold_dis();
+    - priority: -100  # gt911이 인터럽트를 건 뒤
+      then:
+      - lambda: |-
+          // "자는 동안 핀 끊기"(핀마다 SLP_SEL)는 재부팅으로 안 지워진다. 전 펌웨어(S3 기본값)가 모든 핀에 켜 둔 것이 남아 있으면
+          // 자는 순간 버튼 풀업·화면 전원 핀이 풀린다(2026-11-16 실물: 자자마자 "핀 때문에 깸"). 전원을 뺐다 꽂은 상태와 같게 직접 끈다.
+          int slp = 0;
+          for (int g = 0; g < GPIO_NUM_MAX; g++) {
+            if (!GPIO_IS_VALID_GPIO(g)) continue;
+            if (REG_GET_BIT(GPIO_PIN_MUX_REG[g], SLP_SEL)) slp++;
+            gpio_sleep_sel_dis((gpio_num_t) g);
+          }
+          id(slp_at_boot) = slp;
+          esp_pm_config_t pm = {.max_freq_mhz = 240, .min_freq_mhz = 80, .light_sleep_enable = true};
+          const esp_err_t e1 = esp_pm_configure(&pm);
+          const esp_err_t e2 = esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "awake", &id(pm_lock));
+          id(touch_edge) = GPIO.pin[2].int_type;  // gt911이 고른 방향: 1 올라갈 때, 2 내려갈 때
+          for (gpio_num_t b : {GPIO_NUM_3, GPIO_NUM_4, GPIO_NUM_5}) gpio_wakeup_enable(b, GPIO_INTR_LOW_LEVEL);
+          esp_sleep_enable_gpio_wakeup();
+          // 잠에서 나올 때마다 불린다(IDLE 태스크, 짧게). 터치 신호가 와 있거나 핀 때문에 깼으면 적어 두고, 본 루프(32ms 안)가 받아 깨운다.
+          static esp_pm_sleep_cbs_register_config_t cbs = {};
+          cbs.exit_cb = [](int64_t slept_us, void *) -> esp_err_t {
+            if (id(pm_held) || id(woke_by_pin)) return ESP_OK;
+            // slept_us가 짧으면 잠이 거절된 것이라 깬 까닭이 옛 값일 수 있다
+            const bool by_level = gpio_get_level(GPIO_NUM_2) == id(touch_wake);
+            if (by_level || (slept_us > 1000 && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO)) {
+              id(woke_levels) = (by_level ? 16 : 0) | gpio_get_level(GPIO_NUM_2) << 3 | gpio_get_level(GPIO_NUM_3) << 2 |
+                                gpio_get_level(GPIO_NUM_4) << 1 | gpio_get_level(GPIO_NUM_5);
+              id(woke_by_pin) = true;
+            }
+            return ESP_OK;
+          };
+          const esp_err_t e3 = esp_pm_light_sleep_register_cbs(&cbs);
+          ESP_LOGI("pm", "얕은 잠 켬: configure %d, lock %d, cbs %d, 터치 인터럽트 종류 %d", e1, e2, e3, id(touch_edge));
+      # 켜진 뒤 60초는 깨어 있는다(펌웨어를 올리거나 Stay awake를 켤 틈)
+      - script.execute:
+          id: awake
+          secs: 60
+      - script.execute: charger_apply
+
+# it8951은 components/it8951(ESPHome 2026.10.1 사본 + 프레임버퍼 접근 세 줄 + 마지막 갱신 3초 뒤 재우기)로 덮어씀
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [it8951]
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_PM_ENABLE: "y"
+      CONFIG_FREERTOS_USE_TICKLESS_IDLE: "y"
+      CONFIG_PM_LIGHT_SLEEP_CALLBACKS: "y"  # 잠에서 나올 때 터치 신호를 적어 두는 데 씀(on_boot)
+      CONFIG_PM_SLP_IRAM_OPT: "y"           # 더 빨리 자고 깸(없으면 8ms 넘게 쉴 때만 잠)
+      CONFIG_PM_PROFILING: "y"              # 얼마나 잤는지 "PM stats" 버튼으로 로그에 찍음
+      # 자는 동안에도 핀 상태 유지. S3 기본값은 자는 동안 모든 핀을 끊어 두는 것(RESET_WORKAROUND가 DISABLE_GPIO를 켬)이라
+      # 그대로 두면 잠들 때마다 화면 전원(21·11)·화면 RST(12)·터치 RST(48)가 풀린다. 둘 다 꺼야 DISABLE_GPIO가 꺼진다.
+      # 대신 그 기본값이 막던 것(입력 핀에 6V 넘는 정전기가 튀면 깨면서 재부팅)은 안 막힌다. 재부팅되면 HA가 지도를 다시 띄움.
+      CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND: "n"
+      CONFIG_PM_SLP_DISABLE_GPIO: "n"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: UART0  # USB-C → CH34x → UART0(TX43/RX44), 위키 기준
+  level: VERBOSE        # it8951의 "Update took N ms"가 VERBOSE에서만 나옴
+  logs:
+    i2c: DEBUG          # 부팅 때 주소 스캔이 VERBOSE로 수백 줄 나옴
+    i2c.idf: DEBUG
+    touchscreen: DEBUG
+    gt911.touchscreen: DEBUG
+    component: DEBUG
+    preferences: DEBUG
+    api: DEBUG
+    api.connection: DEBUG
+    api.service: DEBUG
+    http_request: DEBUG
+    http_request.idf: DEBUG
+    online_image: DEBUG
+    runtime_image: DEBUG
+    sensor: DEBUG
+    scheduler: DEBUG
+    wifi: DEBUG
+
+api:
+  encryption:
+    key: !secret e1003_food_panel_api_key
+  # HA가 안 붙은 채로 이만큼 지나면 재부팅(기본 15분). 절전 모드는 와이파이를 30분(eco_refresh)씩 끄므로 그보다 길게
+  reboot_timeout: 45min
+  # 절전 모드에서 와이파이를 켜고 다시 붙으면 HA에 지도를 청한다(HA는 지금 띄운 것이 이미 그 지도면 다시 그리지 않음, panel.py button wake).
+  # 붙자마자는 HA가 이벤트를 아직 안 받을 수 있어 2초 뒤에
+  on_client_connected:
+    - if:
+        condition:
+          lambda: return id(eco_wake);
+        then:
+          - lambda: id(eco_wake) = false;
+          - delay: 2s
+          - homeassistant.event:
+              event: esphome.food_panel_button
+              data:
+                button: wake
+                url: !lambda return id(cur_url);
+  actions:
+    # HA 자동화가 부름: esphome.e1003_food_panel_show
+    - action: show
+      variables:
+        url: string
+      then:
+        - script.execute:
+            id: load
+            url: !lambda return url;
+    # Food Archiver: 누른 버튼 자리를 흑백 반전해 바로 보여 줌(결과 화면이 서버에서 오기 전, 약 0.3초).
+    # 화면 좌표 기준. 지금 프레임버퍼 값을 뒤집어 draw_pixel_at으로 다시 그리고(좌우 반전·dirty 상자는 드라이버가) DU로 그 상자만 갱신.
+    - action: invert
+      variables:
+        x: int
+        y: int
+        w: int
+        h: int
+      then:
+        - lambda: |-
+            const uint32_t t0 = millis();
+            const uint8_t *fb = id(epaper).native_buffer();
+            // API 인자는 int32_t(이 칩에서 long)라 형을 맞춘다
+            const int x0 = std::max<int>(0, x), y0 = std::max<int>(0, y), x1 = std::min<int>(1872, x + w), y1 = std::min<int>(1404, y + h);
+            for (int yy = y0; yy < y1; yy++) {
+              for (int xx = x0; xx < x1; xx++) {
+                const int nx = 1871 - xx;  // rotation 0 + 모델의 mirror_x
+                const uint8_t b = fb[yy * 936 + (nx >> 1)];
+                const uint8_t v = 255 - ((nx & 1) ? (b & 0x0F) : (b >> 4)) * 17;
+                id(epaper).draw_pixel_at(xx, yy, Color(v, v, v));
+              }
+              App.feed_wdt();
+            }
+            id(raw_frame) = true;  // 디스플레이 람다가 시험 이미지를 덮어 그리지 않게
+            ESP_LOGI("p0", "반전 %dx%d 그리기 %u ms (터치 후 %u ms)", x1 - x0, y1 - y0, (unsigned) (millis() - t0), (unsigned) (millis() - id(t_touch)));
+        - it8951.update:
+            id: epaper
+            mode: !lambda return it8951::UPDATE_MODE_DU;
+    # 부분 갱신 시험: 작은 PNG를 (x, y)에만 그림. x는 32의 배수로
+    - action: patch
+      variables:
+        url: string
+        x: int
+        y: int
+      then:
+        - lambda: |-
+            id(t_action) = millis();
+            id(patch_x) = x;
+            id(patch_y) = y;
+        - online_image.set_url:
+            id: patch_img
+            url: !lambda return url;
+    # 부저(요리 타이머가 끝나면 HA가 부름). 가락(RTTTL)과 세기(gain 0~1, PWM 켜진 비율: 0.5가 가장 큼)는 HA가 넘긴다
+    # (펌웨어를 다시 올리지 않고 바꾸게. 세기는 패널 설정의 타이머 소리 → HA panel.py의 GAIN).
+    # 얕은 잠에서는 PWM 클럭이 멈추므로 울리는 동안 깨어 있는다.
+    - action: beep
+      variables:
+        song: string
+        gain: float
+      then:
+        - script.execute:
+            id: awake
+            secs: 20
+        - lambda: id(buzzer).set_gain(gain);
+        - rtttl.play: !lambda return song;
+
+# 부저: GPIO45, PWM(docs/hardware-e1003.md). 45는 부팅 때 읽는 핀이지만 보드가 부저에 쓰는 자리다.
+output:
+  - platform: ledc
+    id: buzzer_out
+    pin:
+      number: GPIO45
+      ignore_strapping_warning: true
+
+rtttl:
+  id: buzzer
+  output: buzzer_out
+  gain: 50%  # beep이 부를 때마다 넘겨받은 세기로 바꾼다
+
+ota:
+  - platform: esphome
+    encryption: {}  # api 암호화 키를 같이 씀
+
+# 새 펌웨어가 부팅 중에 계속 죽으면(10번) 와이파이·OTA만 켠 채로 떠서, USB 없이 다시 올릴 수 있게 한다.
+safe_mode:
+  id: safe_ctl
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # 배터리로 쓰기 1단계(2026-11-16): 연결은 유지한 채 공유기 신호(DTIM) 사이에 무선을 재운다. 터치 → 화면이 0.1~0.3초쯤 늦어질 수 있음.
+  # 전에는 none(지연 측정에 절전 대기를 섞지 않으려고). 2단계는 안 쓸 때 깊은 잠(docs/p2-plan.md).
+  power_save_mode: light
+  reboot_timeout: 45min  # api의 reboot_timeout과 같은 까닭(기본 15분)
+  # 연결이 끊기거나 돌아오면 첫 줄 오른쪽 끝의 상태 표시만 다시 그린다(끊긴 동안에는 새 화면을 못 받으므로 패널이 직접 그림)
+  on_connect:
+    - script.execute: status_refresh
+    - script.execute: pm_apply
+    - script.execute: wifi_ps
+  on_disconnect:
+    - script.execute: status_refresh
+    - script.execute: pm_apply  # 끊긴 동안에는 재우지 않는다(다시 붙는 걸 잠이 방해하지 않게). 절전 모드에서 일부러 끈 것은 예외
+
+http_request:
+  id: http
+  timeout: 15s
+  buffer_size_rx: 4096
+
+globals:
+  - id: cur_url
+    type: std::string
+  - id: t_touch
+    type: uint32_t
+    initial_value: "0"
+  - id: t_action
+    type: uint32_t
+    initial_value: "0"
+  - id: patch_x
+    type: int
+    initial_value: "0"
+  - id: patch_y
+    type: int
+    initial_value: "0"
+  - id: draw_patch
+    type: bool
+    initial_value: "false"
+  - id: raw_frame
+    type: bool
+    initial_value: "false"
+  # 상태 표시에 마지막으로 그린 값(배터리 %, 와이파이 연결). 많이 달라졌을 때만 그 구석을 다시 그린다.
+  - id: shown_pct
+    type: int
+    initial_value: "-100"
+  # 전원·충전 상태(충전 칩에서 읽음, Charger 센서): 0 배터리로만, 1 전원은 있고 충전 안 함, 2 충전 중, 3 상한까지 다 참. 배터리 그림에 표시
+  - id: power_state
+    type: int
+    initial_value: "0"
+  - id: shown_up
+    type: bool
+    initial_value: "false"
+  # 얕은 잠(esphome: on_boot 설명)
+  - id: pm_lock      # 쥐고 있는 동안 칩이 자지 않는 잠금
+    type: esp_pm_lock_handle_t
+    initial_value: "nullptr"
+  - id: pm_held      # 지금 그 잠금을 쥐고 있나
+    type: bool
+    initial_value: "false"
+  - id: pm_window    # 마지막 입력 뒤 깨어 있는 시간 안인가
+    type: bool
+    initial_value: "false"
+  - id: woke_by_pin  # 자는 사이 터치·버튼 신호가 왔다(잠에서 나오며 적음)
+    type: bool
+    initial_value: "false"
+  - id: touch_edge   # gt911이 터치 INT에 건 인터럽트 종류
+    type: int
+    initial_value: "0"
+  - id: touch_wake   # 터치 INT가 이 값이 되면 깬다(재울 때 읽은 평소 값의 반대)
+    type: int
+    initial_value: "0"
+  - id: slp_at_boot  # 부팅 때 "자는 동안 끊기"가 켜져 있던 핀 수(진단)
+    type: int
+    initial_value: "-1"
+  - id: woke_levels  # 깨운 순간의 핀 값(진단): 16 = 터치 INT 값으로 판단, 8 INT, 4 초록, 2 오른쪽, 1 왼쪽
+    type: int
+    initial_value: "0"
+  # 배터리 절전 단계(power_apply): -1 아직 모름, 0 USB, 1 배터리, 2 절전, 3 꺼짐
+  - id: power_mode
+    type: int
+    initial_value: "-1"
+  - id: low_n        # 배터리로 돌며 "Eco below" 아래로 읽힌 횟수(1분마다, 이어서). 3번이면 절전(짐을 실은 순간의 전압 처짐에 안 걸리게)
+    type: int
+    initial_value: "0"
+  - id: empty_n      # 같은 식으로 "Off below" 아래
+    type: int
+    initial_value: "0"
+  - id: eco_wake     # 절전 모드에서 와이파이를 켰다: 붙으면 HA에 지도를 청한다
+    type: bool
+    initial_value: "false"
+  - id: shutting     # 꺼짐 안내 화면을 그리는 중: HA가 보낸 화면을 받지 않는다(안내 화면을 덮지 않게)
+    type: bool
+    initial_value: "false"
+
+select:
+  # HA에서 바꿔 가며 같은 터치 흐름을 비교(GC16 = 16단계 전체 갱신, DU = 빠른 흑백, A2 = 가장 빠른 흑백)
+  - platform: template
+    id: refresh_mode
+    name: Refresh mode
+    options: [GC16, DU, A2]
+    initial_option: GC16
+    optimistic: true
+    restore_value: true
+
+script:
+  # 충전 상한 전압을 "Charge limit" 값으로 맞춘다(USB를 꽂아 둬도 100%에 붙들려 있지 않게). 레지스터 04의 위 다섯 비트만 바꾼다.
+  # 칩 번호가 SY6974B가 아니면 쓰지 않고, 3.952~4.208V 밖으로는 쓰지 않는다(공장값 4.208V 위로는 올리지 않음).
+  # 칩의 워치독이 꺼져 있어 쓴 값은 남지만, 칩이 초기화됐을 때를 생각해 켜질 때와 10분마다 다시 본다(같으면 쓰지 않음).
+  - id: charger_apply
+    then:
+      - lambda: |-
+          const float want = id(charge_limit).state;
+          uint8_t pn = 0, r4 = 0;
+          if (std::isnan(want) || !id(charger).read_byte(0x0B, &pn) || !id(charger).read_byte(0x04, &r4)) return;
+          if (((pn >> 3) & 0x0F) != 0x8) {
+            ESP_LOGW("charger", "칩 번호가 SY6974B와 다름(0B=%02X): 쓰지 않음", pn);
+            return;
+          }
+          const int code = std::max(3, std::min(11, (int) lroundf((want * 1000.0f - 3856.0f) / 32.0f)));
+          const uint8_t next = (r4 & 0x07) | (code << 3);
+          if (next == r4) return;
+          const bool ok = id(charger).write_byte(0x04, next);
+          uint8_t back = 0;
+          id(charger).read_byte(0x04, &back);
+          ESP_LOGI("charger", "충전 상한 %d mV: 04 %02X → %02X (%s, 다시 읽은 값 %02X)", 3856 + code * 32, r4, next, ok ? "씀" : "쓰기 실패", back);
+  # 깨어 있을지 잘지를 한곳에서 정한다: 입력 뒤 시간 안이거나, Stay awake가 켜졌거나, 와이파이가 끊겼으면 깨어 있는다
+  # (절전 모드에서 일부러 끈 와이파이는 빼고).
+  - id: pm_apply
+    then:
+      - lambda: |-
+          if (id(pm_lock) == nullptr) return;  // on_boot 전
+          auto *w = wifi::global_wifi_component;
+          const bool want = id(pm_window) || id(stay_awake).state || (!w->is_connected() && !w->is_disabled());
+          if (want == id(pm_held)) return;
+          id(pm_held) = want;
+          App.set_loop_interval(want ? 16 : ${idle_loop_ms});  // 3단계: 잘 때는 부품들을 덜 돌린다(예약된 일은 제시간에 돈다)
+          if (want) {
+            esp_pm_lock_acquire(id(pm_lock));
+            gpio_set_intr_type(GPIO_NUM_2, (gpio_int_type_t) id(touch_edge));
+            gpio_intr_enable(GPIO_NUM_2);
+          } else {
+            gpio_intr_disable(GPIO_NUM_2);
+            // 마지막 입력 15초 뒤라 지금 값이 평소 값이다. 그 반대가 되면 깨운다(칩 설정의 방향을 믿지 않고 실제 값을 봄).
+            id(touch_wake) = !gpio_get_level(GPIO_NUM_2);
+            gpio_wakeup_enable(GPIO_NUM_2, id(touch_wake) ? GPIO_INTR_HIGH_LEVEL : GPIO_INTR_LOW_LEVEL);
+            esp_pm_lock_release(id(pm_lock));
+          }
+          ESP_LOGD("pm", "%s (터치 INT %d, 인터럽트 종류 %d, 버튼 %d%d%d, 부팅 때 끊기 켜진 핀 %d)", want ? "깨어 있음" : "얕은 잠 허용",
+                   gpio_get_level(GPIO_NUM_2), id(touch_edge), gpio_get_level(GPIO_NUM_3), gpio_get_level(GPIO_NUM_4),
+                   gpio_get_level(GPIO_NUM_5), id(slp_at_boot));
+  # 입력이 있을 때마다 부른다: 그때부터 secs초 동안 깨어 있는다(다시 부르면 처음부터).
+  # 절전 모드: 와이파이가 꺼져 있으면 켜고(붙으면 HA에 지도를 청함), 시간이 끝나면 다시 끈다(Stay awake가 켜져 있으면 그대로).
+  - id: awake
+    mode: restart
+    parameters:
+      secs: int
+    then:
+      - lambda: id(pm_window) = true;
+      - script.execute: pm_apply
+      - if:
+          condition:
+            lambda: return id(power_mode) == 2 && wifi::global_wifi_component->is_disabled();
+          then:
+            - lambda: id(eco_wake) = true;
+            - wifi.enable:
+            - script.execute: status_refresh  # "절전" 대신 빈 막대(붙는 중)
+      - delay: !lambda return secs * 1000;
+      - lambda: id(pm_window) = false;
+      - script.execute: pm_apply
+      - if:
+          condition:
+            lambda: return id(power_mode) == 2 && !id(stay_awake).state && !wifi::global_wifi_component->is_disabled();
+          then:
+            - wifi.disable:
+            - script.execute: status_refresh
+  # 배터리 절전 단계를 정한다(충전 칩 상태가 바뀌거나 배터리를 잴 때마다). 절전·꺼짐은 USB가 꽂혀야 풀린다(전압은 짐을 덜면 다시 오르므로).
+  #  USB: 지금과 같음. 배터리: 와이파이가 공유기 신호를 3번에 1번만 들음(wifi_ps). 절전("Eco below" 아래 3분): 와이파이를 끄고
+  #  eco_refresh마다·누를 때만 켬. 꺼짐("Off below" 아래 3분): 안내 화면을 그리고 깊은 잠(power_off).
+  - id: power_apply
+    then:
+      - lambda: |-
+          const bool usb = id(power_state) > 0 && !id(eco_test).state;
+          const int was = id(power_mode);
+          int want = was;
+          if (usb) {
+            want = 0;
+          } else {
+            if (want <= 0) want = 1;
+            if (id(eco_test).state || id(low_n) >= 3) want = std::max(want, 2);
+            if (id(empty_n) >= 3 && !id(eco_test).state) want = 3;
+          }
+          if (want == was) return;
+          id(power_mode) = want;
+          static const char *const NAMES[] = {"usb", "battery", "eco", "off"};
+          // "eco test"는 HA가 가족에게 알리지 않는 이름(Eco test 스위치로 켠 절전)
+          id(power_mode_text).publish_state(want == 2 && id(eco_test).state ? "eco test" : NAMES[want]);
+          ESP_LOGI("power", "배터리 절전 단계 %s → %s (배터리 %.0f%%)", was < 0 ? "?" : NAMES[was], NAMES[want], id(batt_pct).state);
+          if (want == 0 && wifi::global_wifi_component->is_disabled()) wifi::global_wifi_component->enable();
+          id(wifi_ps).execute();
+          if (want == 2) id(awake).execute(20);  // 바뀐 상태가 HA에 닿게 잠깐 붙어 있다가 와이파이를 끈다
+          if (want == 3) id(power_off).execute(false);
+          else id(status_refresh).execute();
+  # 와이파이 절전 세기: 배터리 모드만 공유기 신호를 3번에 1번 듣는다(ESP-IDF 기본 listen interval 3). 나머지는 YAML의 light(신호마다).
+  # ponytail: 브로드캐스트를 놓칠 수 있다(HA 쪽 ARP 확인은 유니캐스트라 괜찮을 것으로 봄). 끊김이 잦아지면 이 줄을 MIN으로 되돌린다
+  - id: wifi_ps
+    then:
+      - lambda: |-
+          if (!wifi::global_wifi_component->is_connected()) return;
+          esp_wifi_set_ps(id(power_mode) == 1 ? WIFI_PS_MAX_MODEM : WIFI_PS_MIN_MODEM);
+  # 꺼짐: 와이파이를 붙여 'off'를 HA에 알리고(가족 폰에 알림), 안내 화면을 그린 뒤 화면 보드 전원을 끄고 깊은 잠.
+  # off_check_s마다 깨어 충전 칩만 본다(esphome: on_boot priority 900). test면 상태를 알리지 않는다(Off test 버튼).
+  # ESPHome의 deep_sleep 부품은 쓰지 않는다: 그게 있으면 HA가 끊긴 패널을 "사용 불가"로 안 보여서 "패널이 다시 켜지면 지도"가 안 돈다.
+  - id: power_off
+    mode: single
+    parameters:
+      test: bool
+    then:
+      - script.stop: awake
+      - lambda: |-
+          ESP_LOGW("power", "배터리 없음%s: 안내 화면을 그리고 깊은 잠", test ? "(시험)" : "");
+          id(shutting) = true;
+          id(pm_window) = true;
+          id(pm_apply).execute();
+          if (wifi::global_wifi_component->is_disabled()) wifi::global_wifi_component->enable();
+      - wait_until:
+          condition:
+            api.connected:
+          timeout: 30s
+      - delay: 3s  # 'off'가 HA에 닿게
+      - script.execute: draw_off
+      - it8951.update:
+          id: epaper
+          mode: !lambda return it8951::UPDATE_MODE_GC16;
+      - delay: 8s  # 그리기(1~2초)와 화면 칩이 갱신 3초 뒤 잠드는 것을 기다린다
+      - lambda: |-
+          // 얕은 잠(자동 light sleep)이 걸어 둔 깨우기(시계·핀)를 지우고 얕은 잠을 끈 뒤 시계 하나만 건다.
+          // 이걸 안 하면 깊은 잠에 든 지 1초도 안 돼 "시계"로 깼다(2026-11-23 Off test 첫 시험)
+          esp_pm_config_t pm = {.max_freq_mhz = 240, .min_freq_mhz = 240, .light_sleep_enable = false};
+          esp_pm_configure(&pm);
+          esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+          App.run_safe_shutdown_hooks();  // 안전 모드 기록을 지움(정상 종료로 침)
+          App.teardown_components(3000);  // HA가 끊긴 것을 바로 알게
+          App.run_powerdown_hooks();
+          for (gpio_num_t g : {GPIO_NUM_21, GPIO_NUM_11}) {  // 화면 보드 전원(1.8V 논리, 화면 전원)을 끈 채로 잡아 둔다
+            gpio_set_level(g, 0);
+            gpio_hold_en(g);
+          }
+          gpio_deep_sleep_hold_en();
+          // 10분 시계와 초록 버튼으로 깬다(아래 다섯 줄은 esphome: on_boot priority 900과 같다)
+          esp_sleep_enable_timer_wakeup(${off_check_s} * 1000000ULL);
+          rtc_gpio_pullup_en(GPIO_NUM_3);
+          rtc_gpio_pulldown_dis(GPIO_NUM_3);
+          esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+          esp_sleep_enable_ext1_wakeup(1ULL << GPIO_NUM_3, ESP_EXT1_WAKEUP_ANY_LOW);
+          esp_deep_sleep_start();
+  # 꺼짐 안내 화면(패널이 직접 그림: 이때는 HA를 못 믿는다). 글자는 font:의 글자만 들어 있다
+  - id: draw_off
+    then:
+      - lambda: |-
+          auto box = [&](int x, int y, int w, int h, uint8_t v) {
+            for (int yy = y; yy < y + h; yy++)
+              for (int xx = x; xx < x + w; xx++) id(epaper).draw_pixel_at(xx, yy, Color(v, v, v));
+          };
+          id(epaper).fill(Color::WHITE);
+          box(756, 420, 360, 180, 0);    // 빈 배터리
+          box(772, 436, 328, 148, 255);
+          box(1116, 470, 30, 80, 0);
+          box(790, 454, 26, 112, 0);     // 바닥에 남은 한 칸
+          const Color white(255, 255, 255), mid(110, 110, 110);
+          id(epaper).print(936, 670, id(font_off_title), Color::BLACK, display::TextAlign::TOP_CENTER, "배터리가 다 됐어요", white);
+          id(epaper).print(936, 840, id(font_off_body), Color::BLACK, display::TextAlign::TOP_CENTER, "충전기나 보조배터리를 꽂으면 10분 안에 다시 켜져요", white);
+          id(epaper).print(936, 932, id(font_off_note), mid, display::TextAlign::TOP_CENTER, "꽂고 초록 버튼을 누르면 바로 켜져요", white);
+          id(epaper).print(936, 1000, id(font_off_note), mid, display::TextAlign::TOP_CENTER, "그동안 냉장고는 앱에서 볼 수 있어요", white);
+          id(epaper).mark_all_dirty();
+          id(raw_frame) = true;
+  - id: load
+    parameters:
+      url: string
+    then:
+      - lambda: |-
+          id(t_action) = millis();
+          if (id(shutting)) {
+            ESP_LOGW("p0", "꺼지는 중이라 받지 않음: %s", url.c_str());
+            return;
+          }
+          id(cur_url) = url;
+          ESP_LOGI("p0", "load %s (터치 후 %u ms)", url.c_str(), id(t_action) - id(t_touch));
+      - if:
+          condition:
+            lambda: return !id(shutting) && (str_endswith(url, ".4bpp") || str_endswith(url, ".pb4"));
+          then:
+            # 서버가 만든 패널 형식 바이트를 프레임버퍼로 바로 받음(디코딩·그리기 없음).
+            # .4bpp는 그대로, .pb4는 PackBits로 줄인 것을 PSRAM에 받은 뒤 프레임버퍼로 풂.
+            - lambda: |-
+                const uint32_t t0 = millis();
+                std::vector<http_request::Header> headers;
+                if (str_startswith(url, "https://")) headers.push_back({"Authorization", "Bearer ${panel_token}"});
+                auto c = id(http).get(url, headers);
+                if (!c || c->status_code != 200) {
+                  ESP_LOGE("p0", "raw HTTP %d", c ? c->status_code : -1);
+                  if (c) c->end();
+                  return;
+                }
+                uint8_t *fb = id(epaper).native_buffer();
+                const size_t len = id(epaper).native_buffer_length();
+                const bool packed = str_endswith(url, ".pb4");
+                const size_t clen = c->content_length;
+                RAMAllocator<uint8_t> alloc;
+                uint8_t *dst = packed ? alloc.allocate(clen) : fb;
+                const size_t want = packed ? clen : len;
+                if (dst == nullptr || want == 0) {
+                  ESP_LOGE("p0", "받을 버퍼 없음 (Content-Length %u)", (unsigned) clen);
+                  c->end();
+                  return;
+                }
+                size_t got = 0;
+                uint32_t last = millis();
+                while (got < want && millis() - last < 5000) {
+                  int n = c->read(dst + got, std::min<size_t>(want - got, 16384));
+                  if (n < 0) break;
+                  if (n > 0) { got += n; last = millis(); } else { delay(1); }
+                  App.feed_wdt();
+                }
+                c->end();
+                const uint32_t t1 = millis();
+                size_t out = got;
+                if (packed) {  // 머리 h: 0..127 → h+1바이트 그대로, -1..-127 → 다음 바이트를 1-h번
+                  size_t i = 0;
+                  out = 0;
+                  while (i < got && out < len) {
+                    const int8_t h = static_cast<int8_t>(dst[i++]);
+                    if (h >= 0) {
+                      const size_t k = std::min<size_t>({static_cast<size_t>(h) + 1, got - i, len - out});
+                      memcpy(fb + out, dst + i, k);
+                      i += k;
+                      out += k;
+                    } else if (h != -128 && i < got) {
+                      const size_t k = std::min<size_t>(1 - h, len - out);
+                      memset(fb + out, dst[i++], k);
+                      out += k;
+                    }
+                  }
+                  alloc.deallocate(dst, clen);
+                }
+                id(epaper).mark_all_dirty();
+                id(raw_frame) = true;
+                ESP_LOGI("p0", "%s 받기 %u bytes %u ms, 풀기 %u ms → %u/%u", packed ? "pb4" : "raw", (unsigned) got,
+                         t1 - t0, millis() - t1, (unsigned) out, (unsigned) len);
+            - script.execute: draw_status  # 받은 화면 위에 배터리·와이파이를 덧그림
+            - script.execute: refresh
+          else:
+            - online_image.set_url:
+                id: screen
+                url: !lambda return url;
+  # 상태 표시: 첫 줄(머리글)의 오른쪽 끝 x 1592~1824, y 50~98에 와이파이 막대 넷, 배터리 %(숫자), 배터리 그림(전원이 들어오면 충전 중 번개 · 다 참 체크 · 멈춤 ‖).
+  # 서버 화면은 이 자리를 비워 둔다(server/src/panel/screens.ts HEAD_RIGHT: 날짜·개수 글자가 x 1568에서 끝남).
+  # 흑백만 써서 DU 부분 갱신으로도 그려진다. 화면 좌표로 draw_pixel_at(좌우 반전·dirty 상자는 드라이버가, invert와 같은 길).
+  - id: draw_status
+    then:
+      - lambda: |-
+          auto box = [&](int x, int y, int w, int h, uint8_t v) {
+            for (int yy = y; yy < y + h; yy++)
+              for (int xx = x; xx < x + w; xx++) id(epaper).draw_pixel_at(xx, yy, Color(v, v, v));
+          };
+          box(1592, 50, 232, 48, 255);  // 지우기
+          // 와이파이: 막대 넷(센 만큼 채움). 끊기면 빈 막대에 X.
+          // 절전 모드: 일부러 끈 동안은 막대 자리에 "절전", 다시 붙는 중에는 X 없는 빈 막대
+          const bool up = wifi::global_wifi_component->is_connected();
+          const bool eco = id(power_mode) == 2, eco_off = eco && wifi::global_wifi_component->is_disabled();
+          const float rssi = id(wifi_rssi).state;
+          const int bars = !up ? 0 : rssi > -55 ? 4 : rssi > -65 ? 3 : rssi > -75 ? 2 : 1;
+          if (eco_off) {
+            id(epaper).print(1594, 74, id(font_status), Color::BLACK, display::TextAlign::CENTER_LEFT, "절전", Color(255, 255, 255));
+          } else {
+            for (int i = 0; i < 4; i++) {
+              const int h = 9 + i * 9, x = 1600 + i * 14, y = 92 - h;
+              box(x, y, 10, h, 0);
+              if (i >= bars) box(x + 2, y + 2, 6, h - 4, 255);  // 빈 막대
+            }
+          }
+          if (!up && !eco) {
+            for (int k = 0; k < 36; k++) {
+              box(1598 + k * 50 / 36, 56 + k, 6, 4, 0);
+              box(1598 + 50 - k * 50 / 36, 56 + k, 6, 4, 0);
+            }
+          }
+          // 배터리: 테두리 + 채움, 왼쪽에 % 숫자(3×5 점 글자를 6배로)
+          const float pct_f = id(batt_pct).state;
+          const bool known = !std::isnan(pct_f);
+          const int pct = known ? std::max(0, std::min(100, (int) lroundf(pct_f))) : 0;
+          const int bx = 1752, by = 57;
+          box(bx, by, 66, 34, 0);
+          box(bx + 4, by + 4, 58, 26, 255);
+          box(bx + 66, by + 11, 6, 12, 0);
+          if (known && id(power_state) == 0) box(bx + 7, by + 7, 52 * pct / 100, 20, 0);
+          // 전원이 들어오면 배터리 그림 안을 채우는 대신 표시를 그린다(점을 3배로. 남은 양은 왼쪽 숫자로):
+          // 충전 중 = 번개, 상한까지 다 참 = 체크, 전원은 있는데 충전 안 함 = 멈춤(‖). 보조배터리가 꺼지면 다시 채움으로 돌아간다.
+          if (id(power_state) > 0) {
+            static const uint8_t MARK[3][8] = {
+                {0b110011, 0b110011, 0b110011, 0b110011, 0b110011, 0b110011, 0, 0},                           // 1 멈춤
+                {0b000110, 0b001100, 0b011000, 0b111111, 0b000110, 0b001100, 0b011000, 0b110000},             // 2 번개
+                {0, 0b00000011, 0b00000110, 0b11001100, 0b01111000, 0b00110000, 0, 0},                        // 3 체크(8칸 너비)
+            };
+            const uint8_t *m = MARK[id(power_state) - 1];
+            const int cols = id(power_state) == 3 ? 8 : 6, mx = bx + 33 - cols * 3 / 2, my = by + (id(power_state) == 1 ? 8 : 5);
+            for (int r = 0; r < 8; r++)
+              for (int c = 0; c < cols; c++)
+                if ((m[r] >> (cols - 1 - c)) & 1) box(mx + c * 3, my + r * 3, 3, 3, 0);
+          }
+          if (known) {
+            static const uint16_t DIG[10] = {0b111101101101111, 0b010110010010111, 0b111001111100111, 0b111001111001111, 0b101101111001001,
+                                             0b111100111001111, 0b111100111101111, 0b111001001001001, 0b111101111101111, 0b111101111001111};
+            int x = 1740, v = pct;
+            do {  // 오른쪽 자리부터
+              x -= 18;
+              for (int r = 0; r < 5; r++)
+                for (int c = 0; c < 3; c++)
+                  if ((DIG[v % 10] >> (14 - (r * 3 + c))) & 1) box(x + c * 6, 59 + r * 6, 6, 6, 0);
+              x -= 6;
+              v /= 10;
+            } while (v > 0);
+          }
+          id(shown_pct) = known ? pct : -100;
+          id(shown_up) = up;
+          ESP_LOGI("p0", "상태 표시: 와이파이 %s %.0f dBm(막대 %d), 배터리 %s%d%%", eco_off ? "절전" : up ? "연결" : "끊김", rssi, bars, known ? "" : "모름 ", pct);
+  # 화면은 그대로 두고 상태 표시 구석만 다시 그려 DU로 그 상자만 갱신
+  - id: status_refresh
+    then:
+      - script.execute: draw_status
+      - lambda: id(raw_frame) = true;  # 디스플레이 람다가 시험 이미지를 덮어 그리지 않게
+      - it8951.update:
+          id: epaper
+          mode: !lambda return it8951::UPDATE_MODE_DU;
+  - id: refresh
+    then:
+      - it8951.update:
+          id: epaper
+          mode: !lambda |-
+            static const it8951::UpdateMode MODES[] = {it8951::UPDATE_MODE_GC16, it8951::UPDATE_MODE_DU,
+                                                       it8951::UPDATE_MODE_A2};
+            return MODES[id(refresh_mode).active_index().value_or(0)];
+
+image:
+  - platform: online_image
+    id: screen
+    url: ${image_base}/fridge.png
+    format: PNG
+    type: GRAYSCALE
+    update_interval: never
+    on_download_finished:
+      - lambda: |-
+          ESP_LOGI("p0", "받기+디코딩 %u ms (cached=%d), PSRAM 남음 %u / 최대 블록 %u, 내부 RAM 남음 %u",
+                   millis() - id(t_action), cached, heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                   heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+      - script.execute: refresh
+    on_error:
+      - logger.log:
+          level: ERROR
+          tag: p0
+          format: "screen 받기/디코딩 실패"
+  - platform: online_image
+    id: patch_img
+    url: ${image_base}/patch_alert.png
+    format: PNG
+    type: GRAYSCALE
+    update_interval: never
+    on_download_finished:
+      - lambda: |-
+          ESP_LOGI("p0", "patch 받기+디코딩 %u ms", millis() - id(t_action));
+          id(draw_patch) = true;
+      - script.execute: refresh
+
+# 꺼짐 안내 화면(draw_off)과 상태 표시의 "절전"에 쓰는 글자만 넣는다(서버 화면과 같은 Noto Sans KR, fonts/는 server/fonts를 가리킴.
+# HA에는 /config/esphome/fonts/에 같은 파일을 둔다). 글을 바꾸면 glyphs도 같이 바꾼다
+font:
+  - file: fonts/NotoSansKR-Bold-full.ttf
+    id: font_off_title
+    size: 96
+    bpp: 4
+    glyphs: ["배터리가 다됐어요"]
+  - file: fonts/NotoSansKR-Regular-full.ttf
+    id: font_off_body
+    size: 54
+    bpp: 4
+    glyphs: ["충전기나 보조배터리를꽂으면10분안에다시켜져요"]
+  - file: fonts/NotoSansKR-Regular-full.ttf
+    id: font_off_note
+    size: 44
+    bpp: 4
+    glyphs: ["꽂고 초록버튼을누르면바로켜져요그동안냉장는앱에서볼수있어"]
+  - file: fonts/NotoSansKR-Bold-full.ttf
+    id: font_status
+    size: 32
+    bpp: 4
+    glyphs: ["절전"]
+
+spi:
+  clk_pin: GPIO7
+  mosi_pin: GPIO9
+  miso_pin: GPIO8
+
+display:
+  - platform: it8951
+    id: epaper
+    model: seeed-reterminal-e1003
+    rotation: ${rotation}
+    grayscale: ${grayscale}
+    update_interval: never
+    # 배터리로 쓰기 3단계: 화면 제어 칩을 마지막 갱신 3초 뒤 재운다(다음 갱신 때 10ms 걸려 깨움). 모델 기본값은 false.
+    sleep_when_done: true
+    full_update_every: 30
+    auto_clear_enabled: false  # 부분 갱신 시험 때 나머지 화면을 지우지 않게
+    lambda: |-
+      const uint32_t t0 = millis();
+      if (id(raw_frame)) {  // 프레임버퍼를 이미 채움
+        id(raw_frame) = false;
+        return;
+      }
+      if (id(draw_patch)) {
+        id(draw_patch) = false;
+        it.image(id(patch_x), id(patch_y), id(patch_img));
+      } else {
+        it.image(0, 0, id(screen));
+      }
+      ESP_LOGI("p0", "프레임버퍼에 그리기 %u ms", millis() - t0);
+
+i2c:
+  sda: GPIO19
+  scl: GPIO20
+  scan: true  # 실물 주소 확인: GT911 0x5D/0x14, PCF8563 0x51, SHT4x 0x44, PMIC 0x6B
+
+# 충전 칩 SY6974(레지스터 배치는 Zephyr의 charger_sy6974b.c 기준, TI BQ25601과 같은 모양, docs/hardware-e1003.md).
+# 쓰는 것은 충전 상한 전압 하나뿐(charger_apply). 상태는 "Charger" 글자 센서, 전체 값은 "Charger registers" 버튼.
+i2c_device:
+  - id: charger
+    address: 0x6B
+
+touchscreen:
+  - platform: gt911
+    id: touch
+    display: epaper
+    interrupt_pin: GPIO2  # Seeed SenseCraft_HMI reterminal_e1003/config.h TOUCH_INT
+    reset_pin: GPIO48     # 같은 파일 TOUCH_RST
+    transform:            # rotation 0에서 GT911 좌표가 화면 좌표와 같음(Seeed TouchMapper도 뒤집기 없음). touch.png로 확인
+      swap_xy: false
+      mirror_x: false
+      mirror_y: false
+    on_touch:
+      - script.execute:
+          id: awake
+          secs: !lambda 'return id(power_mode) == 2 ? 60 : 15;'  # 절전 모드: 와이파이를 켜고 붙는 데 몇 초 걸린다
+      - lambda: |-
+          id(t_touch) = millis();
+          ESP_LOGI("p0", "터치 x=%d y=%d raw=%d,%d", touch.x, touch.y, touch.x_raw, touch.y_raw);
+      - homeassistant.event:
+          event: esphome.food_panel_touch
+          data:
+            x: !lambda return to_string(touch.x);
+            y: !lambda return to_string(touch.y);
+            x_raw: !lambda return to_string(touch.x_raw);
+            y_raw: !lambda return to_string(touch.y_raw);
+            url: !lambda return id(cur_url);
+
+binary_sensor:
+  - platform: gpio
+    name: Green button
+    pin:
+      number: GPIO3
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    use_interrupt: false  # 얕은 잠: 16ms마다 읽음(눌린 동안은 칩이 깨어 있음, esphome: on_boot)
+    on_press:  # 지도(HA가 서버 묶음을 다시 확인한 뒤)
+      - script.execute:
+          id: awake
+          secs: !lambda 'return id(power_mode) == 2 ? 60 : 15;'  # 절전 모드: 와이파이를 켜고 붙는 데 몇 초 걸린다
+      - homeassistant.event:
+          event: esphome.food_panel_button
+          data:
+            button: green
+            url: !lambda return id(cur_url);
+  - platform: gpio
+    name: Right button
+    pin:
+      number: GPIO4
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    use_interrupt: false  # 얕은 잠: 16ms마다 읽음(눌린 동안은 칩이 깨어 있음, esphome: on_boot)
+    on_press:  # 목록 화면(칸 상세·장보기)의 다음 쪽
+      - script.execute:
+          id: awake
+          secs: !lambda 'return id(power_mode) == 2 ? 60 : 15;'  # 절전 모드: 와이파이를 켜고 붙는 데 몇 초 걸린다
+      - homeassistant.event:
+          event: esphome.food_panel_button
+          data:
+            button: right
+            url: !lambda return id(cur_url);
+  - platform: gpio
+    name: Left button
+    pin:
+      number: GPIO5
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    use_interrupt: false  # 얕은 잠: 16ms마다 읽음(눌린 동안은 칩이 깨어 있음, esphome: on_boot)
+    on_press:  # 이전 쪽
+      - script.execute:
+          id: awake
+          secs: !lambda 'return id(power_mode) == 2 ? 60 : 15;'  # 절전 모드: 와이파이를 켜고 붙는 데 몇 초 걸린다
+      - homeassistant.event:
+          event: esphome.food_panel_button
+          data:
+            button: left
+            url: !lambda return id(cur_url);
+
+debug:
+  update_interval: 60s  # 10초마다 보내면 무선이 그만큼 자주 깸
+
+sensor:
+  - platform: debug
+    free:
+      name: Heap free
+    block:
+      name: Heap max block
+    psram:
+      name: PSRAM free
+  - platform: wifi_signal
+    id: wifi_rssi
+    name: WiFi signal
+    update_interval: 60s
+  # 배터리 전압: GPIO1(절반으로 나눈 값), 재기 전에 GPIO40을 켜고 10ms(Seeed SenseCraft_HMI config.h, docs/hardware-e1003.md).
+  # 4.15V = 100%, 3.27V = 0%. USB를 꽂아 둔 동안에는 충전 전압이라 100% 근처로 나온다(충전 중 표시는 아직 없음).
+  - platform: adc
+    id: batt_v
+    name: Battery voltage
+    pin: GPIO1
+    attenuation: 12db
+    update_interval: never
+    accuracy_decimals: 2
+    filters:
+      - multiply: 2.0
+    on_value:
+      - lambda: |-
+          // %는 배터리 전체 기준 그대로(4.15V = 100%). 충전 상한을 낮추면 100이 아니라 그만큼 낮은 %에서 멈춘 것으로 보인다
+          const float pct = std::max(0.0f, std::min(100.0f, (x - 3.27f) / (4.15f - 3.27f) * 100.0f));
+          id(batt_pct).publish_state(pct);
+          // 3% 넘게 달라졌거나 와이파이 연결이 바뀌었으면 그 구석만 다시 그린다(그 사이 값은 다음 화면을 띄울 때 반영)
+          if (abs((int) lroundf(pct) - id(shown_pct)) >= 3 || wifi::global_wifi_component->is_connected() != id(shown_up))
+            id(status_refresh).execute();
+          // 배터리 절전 단계: 배터리로 돌며 기준 아래로 이어서 읽힌 횟수(power_apply가 3번이면 바꿈)
+          const bool batt = id(power_state) == 0;
+          id(low_n) = batt && pct <= id(eco_pct).state ? id(low_n) + 1 : 0;
+          id(empty_n) = batt && id(off_pct).state > 0 && pct <= id(off_pct).state ? id(empty_n) + 1 : 0;
+          id(power_apply).execute();
+  - platform: template
+    id: batt_pct
+    name: Battery
+    unit_of_measurement: "%"
+    device_class: battery
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+
+switch:
+  # 시험: USB가 꽂혀 있어도 절전 모드로(와이파이를 끄고 eco_refresh마다 붙음). HA에는 "eco test"로 보여 가족에게 알리지 않는다.
+  # 끄려면 패널이 붙어 있을 때(누르면 붙음) HA에서 끈다. 다시 켜지면 꺼진 채로 시작
+  - platform: template
+    id: eco_test
+    name: Eco test
+    entity_category: diagnostic
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: power_apply
+    on_turn_off:
+      - script.execute: power_apply
+  - platform: gpio
+    id: batt_measure
+    pin: GPIO40
+    internal: true
+    restore_mode: ALWAYS_OFF
+  # 켜 두면 얕은 잠을 안 잔다(전과 같은 동작). 문제가 생기면 이걸 켜고 펌웨어를 올린다. HA가 재실에 맞춰 켜고 끌 수도 있다.
+  - platform: template
+    id: stay_awake
+    name: Stay awake
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - script.execute: pm_apply
+    on_turn_off:
+      - script.execute: pm_apply
+
+number:
+  # 배터리 절전 단계의 기준(배터리 %, 전압으로 어림한 값). 배터리로 돌며 3분 이어서 이 아래면 바뀐다. Off below 0 = 꺼짐 안 씀
+  - platform: template
+    id: eco_pct
+    name: Eco below
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 5
+    max_value: 50
+    step: 1
+    initial_value: 20
+    restore_value: true
+    optimistic: true
+  - platform: template
+    id: off_pct
+    name: Off below
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 15
+    step: 1
+    initial_value: 5
+    restore_value: true
+    optimistic: true
+  # 충전 상한 전압(0.032V 단위). 4.048V면 배터리 %가 85% 안팎에서 멈춘다(%는 전압으로 어림한 값). HA에서 바꾸면 바로 칩에 쓴다
+  - platform: template
+    id: charge_limit
+    name: Charge limit
+    entity_category: config
+    unit_of_measurement: V
+    device_class: voltage
+    min_value: 3.952
+    max_value: 4.208
+    step: 0.032
+    initial_value: 4.048
+    restore_value: true
+    optimistic: true
+    on_value:
+      - script.execute: charger_apply
+
+text_sensor:
+  # 배터리 절전 단계(power_apply): usb · battery · eco · off(·eco test). HA가 eco·off일 때 가족 폰에 알린다(ha/packages "패널 배터리 부족")
+  - platform: template
+    id: power_mode_text
+    name: Power mode
+    entity_category: diagnostic
+    update_interval: never
+  # 충전 칩의 상태(레지스터 08): on battery, 또는 usb: not charging / pre-charge / charging / charged. 고장 표시(09)가 있으면 뒤에 붙인다
+  - platform: template
+    id: charger_state
+    name: Charger
+    entity_category: diagnostic
+    update_interval: 10s  # 꽂고 뽑은 것이 화면에 곧 보이게. 달라졌을 때만 HA에 보낸다
+    lambda: |-
+      uint8_t st = 0, fault = 0;
+      if (!id(charger).read_byte(0x08, &st) || !id(charger).read_byte(0x09, &fault)) return {};
+      const int chg = (st >> 3) & 3, now = !(st & 0x04) ? 0 : chg == 0 ? 1 : chg == 3 ? 3 : 2;
+      if (now != id(power_state)) {  // 꽂음·뽑음·충전 시작·끝: 상태 표시의 배터리 그림을 고친다
+        id(power_state) = now;
+        id(status_refresh).execute();
+      }
+      id(power_apply).execute();  // 배터리 절전 단계(바뀐 게 없으면 아무 일도 없음. 켜진 뒤 처음 읽을 때 HA에 단계를 알림)
+      static const char *const CHG[] = {"not charging", "pre-charge", "charging", "charged"};
+      std::string out = (st & 0x04) ? std::string("usb: ") + CHG[(st >> 3) & 3] : std::string("on battery");
+      if (fault) {
+        char buf[16];
+        snprintf(buf, sizeof(buf), " (fault %02X)", fault);
+        out += buf;
+        ESP_LOGW("charger", "고장 표시 09=%02X (상태 08=%02X)", fault, st);
+      }
+      static std::string last;
+      if (out == last) return {};
+      last = out;
+      return out;
+
+button:
+  # 시험: 꺼짐 안내 화면을 그리고 깊은 잠(가족에게 알리지 않음). USB가 꽂혀 있으면 off_check_s 뒤에 깨어 다시 켜진다
+  - platform: template
+    name: Off test
+    entity_category: diagnostic
+    on_press:
+      - script.execute:
+          id: power_off
+          test: true
+  # 켜진 뒤로 얼마나 잤는지(SLEEP 줄의 %)와 어떤 잠금이 잠을 막았는지를 로그에 찍는다
+  - platform: template
+    name: PM stats
+    entity_category: diagnostic
+    on_press:
+      - lambda: |-
+          static char buf[3072];
+          FILE *f = fmemopen(buf, sizeof(buf) - 1, "w");
+          if (f == nullptr) return;
+          esp_pm_dump_locks(f);
+          fclose(f);
+          buf[sizeof(buf) - 1] = 0;
+          for (char *line = strtok(buf, "\n"); line != nullptr; line = strtok(nullptr, "\n")) ESP_LOGI("pm", "%s", line);
+  # 충전 칩의 레지스터 00~0B를 읽어 로그에 찍는다(읽기만 한다. 09의 고장 표시는 칩이 읽을 때 지운다). 풀이는 docs/hardware-e1003.md
+  - platform: template
+    name: Charger registers
+    entity_category: diagnostic
+    on_press:
+      - lambda: |-
+          char line[64];
+          int n = 0;
+          for (uint8_t reg = 0; reg <= 0x0B; reg++) {
+            uint8_t v = 0;
+            if (id(charger).read_byte(reg, &v)) n += snprintf(line + n, sizeof(line) - n, "%02X ", v);
+            else n += snprintf(line + n, sizeof(line) - n, "-- ");
+          }
+          ESP_LOGI("charger", "reg 00..0B: %s", line);
+
+interval:
+  - interval: 10min
+    then:
+      - script.execute: charger_apply
+  # 절전 모드: eco_refresh마다 와이파이를 켜 붙고(HA에 지도를 청함) 45초 뒤 다시 끈다
+  - interval: ${eco_refresh}
+    then:
+      - if:
+          condition:
+            lambda: return id(power_mode) == 2 && wifi::global_wifi_component->is_disabled();
+          then:
+            - script.execute:
+                id: awake
+                secs: 45
+  # 자는 사이 온 터치·버튼 신호(woke_by_pin)를 받아 깨운다.
+  # ponytail: 32ms마다 들여다봄(자는 동안 1초에 31번 깸, 32ms보다 짧게 누른 버튼은 놓침). 더 줄이려면 핀 인터럽트에서 본 루프를 직접 깨우게 바꾼다.
+  - interval: 32ms
+    then:
+      - lambda: |-
+          if (!id(woke_by_pin)) return;
+          ESP_LOGD("pm", "핀 신호로 깸: 0x%02x (16 터치 INT 값으로, 8 INT, 4 초록, 2 오른쪽, 1 왼쪽)", id(woke_levels));
+          id(woke_by_pin) = false;
+          id(awake).execute(id(power_mode) == 2 ? 60 : 15);
+          // ponytail: 깨운 신호는 에지 인터럽트가 못 봤으니 터치를 한 번 읽게 시킨다. store_가 protected라 멤버 포인터로 닿음.
+          // ESPHome이 터치를 바로 읽게 하는 공개 함수를 내면 그걸로 바꾼다.
+          struct Peek : touchscreen::Touchscreen {
+            using Touchscreen::store_;
+          };
+          (id(touch)->*(&Peek::store_)).touched = true;
+  - interval: 60s
+    startup_delay: 10s
+    then:
+      - switch.turn_on: batt_measure
+      - delay: 10ms
+      - component.update: batt_v
+      - switch.turn_off: batt_measure

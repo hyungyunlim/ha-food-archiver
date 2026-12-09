@@ -1,0 +1,344 @@
+# Food Archiver: 냉장고 패널(E1003) ↔ 서버. /config/packages/food_archiver.yaml 로 둔다.
+# 서버가 미리 그린 화면 묶음을 1분마다 받아 두고(/config/food_archiver/panel.py sync),
+# 패널 터치는 집 안에서 처리한다(panel.py hit). 데이터를 바꾸는 버튼(다 씀·조금 남음·버림·옮기기·샀어요)만 서버로 가고(panel.py post),
+# 그동안 누른 버튼 자리를 패널이 바로 반전해 보여 준다(esphome.e1003_food_panel_invert).
+# 요리 순서의 타이머: 패널에서 맞추면 post가 "timer 자리 초"를 출력하고, 여기 timer 셋 중 그 자리가 시간을 잰다.
+# 끝나면 패널 부저(esphome.e1003_food_panel_beep)와 끝남 화면, 서버가 가족 폰에 푸시.
+# 부저 세기는 패널 설정의 타이머 소리 → panel.py가 "beep 세기" 줄로 알려 준다(세기 숫자는 panel.py의 GAIN, 가락은 여기).
+# 설치: /config/food_archiver/panel.py를 두고 shell_command.reload, automation.reload. 서버 주소·토큰은 Food Archiver 통합의 것을 쓴다
+# (따로 쓰려면 /config/food_archiver/settings.json 또는 token 파일, panel.py 맨 위).
+
+shell_command:
+  food_archiver_panel_sync: "python3 /config/food_archiver/panel.py sync"
+  food_archiver_panel_map: "python3 /config/food_archiver/panel.py map"
+  food_archiver_panel_hit: "python3 /config/food_archiver/panel.py hit '{{ url }}' {{ x | int }} {{ y | int }}"
+  food_archiver_panel_post: "python3 /config/food_archiver/panel.py post '{{ url }}' {{ x | int }} {{ y | int }}"
+  food_archiver_panel_button: "python3 /config/food_archiver/panel.py button {{ button | regex_replace('[^a-z]', '') }} '{{ url }}'"
+  food_archiver_panel_rang: "python3 /config/food_archiver/panel.py rang {{ slot | int }}"
+  food_archiver_panel_powerlost: "python3 /config/food_archiver/panel.py powerlost {{ pct | int(-1) }}"
+  food_archiver_panel_powerback: "python3 /config/food_archiver/panel.py powerback {{ pct | int(-1) }}"
+  food_archiver_panel_battery: "python3 /config/food_archiver/panel.py battery {{ 'off' if kind == 'off' else 'low' }} {{ pct | int(-1) }}"
+
+# 전원 끊김을 이미 알렸는지(전원이 돌아오면 꺼짐). 패널이 잠깐 끊겼다 붙을 때 같은 알림이 또 가지 않게
+input_boolean:
+  food_archiver_panel_power_lost:
+    name: "Food Archiver 패널 전원 끊김 알림 보냄"
+    icon: mdi:power-plug-off-outline
+  # 배터리 부족(절전 모드) 알림을 보냈는지(USB가 꽂히면 꺼짐). 절전 모드는 30분마다 붙었다 끊기므로 한 번만 보내려고
+  food_archiver_panel_battery_low:
+    name: "Food Archiver 패널 배터리 부족 알림 보냄"
+    icon: mdi:battery-alert-variant-outline
+
+# 자리 수는 서버의 TIMER_SLOTS와 같게. restore: HA가 재시작돼도 이어서 잰다(그 사이 끝났으면 뜨자마자 끝남으로)
+timer:
+  food_archiver_panel_1:
+    name: "Food Archiver 패널 타이머 1"
+    icon: mdi:timer-outline
+    restore: true
+  food_archiver_panel_2:
+    name: "Food Archiver 패널 타이머 2"
+    icon: mdi:timer-outline
+    restore: true
+  food_archiver_panel_3:
+    name: "Food Archiver 패널 타이머 3"
+    icon: mdi:timer-outline
+    restore: true
+
+automation:
+  - id: food_archiver_panel_touch
+    alias: "Food Archiver: 패널 터치"
+    description: "받아 둔 화면이면 바로 띄우고(칸 열기, 돌아가기), 서버로 갈 버튼(다 씀)이면 그 자리를 먼저 반전해 보여 준 뒤 결과 화면을 띄움."
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: event
+        event_type: esphome.food_panel_touch
+    actions:
+      - action: shell_command.food_archiver_panel_hit
+        data:
+          url: "{{ trigger.event.data.url }}"
+          x: "{{ trigger.event.data.x }}"
+          y: "{{ trigger.event.data.y }}"
+        response_variable: hit
+        continue_on_error: true
+      - variables:
+          out: "{{ ((hit.stdout if hit is defined and hit.returncode == 0 else '') | trim).split(' ') }}"
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ out[0] == 'show' and out | length == 2 }}"
+            sequence:
+              - action: esphome.e1003_food_panel_show
+                data:
+                  url: "{{ out[1] }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ out[0] == 'post' and out | length == 5 }}"
+            sequence:
+              - action: esphome.e1003_food_panel_invert
+                data:
+                  x: "{{ out[1] | int }}"
+                  y: "{{ out[2] | int }}"
+                  w: "{{ out[3] | int }}"
+                  h: "{{ out[4] | int }}"
+                continue_on_error: true
+              - action: shell_command.food_archiver_panel_post
+                data:
+                  url: "{{ trigger.event.data.url }}"
+                  x: "{{ trigger.event.data.x }}"
+                  y: "{{ trigger.event.data.y }}"
+                response_variable: r
+                continue_on_error: true
+              # 첫 줄 = 띄울 화면, 다음 줄들 = 타이머("timer 자리 초": 시작, 0이면 취소), 설정에서 타이머 소리를 바꿨으면 "beep 세기"(그 크기로 짧게 들려 줌)
+              - variables:
+                  lines: "{{ ((r.stdout if r is defined and r.returncode == 0 else '') | trim).splitlines() }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ lines | length > 0 }}"
+                then:
+                  - action: esphome.e1003_food_panel_show
+                    data:
+                      url: "{{ lines[0] }}"
+              - repeat:
+                  for_each: "{{ lines[1:] }}"
+                  sequence:
+                    - variables:
+                        p: "{{ repeat.item.split(' ') }}"
+                    - if:
+                        - condition: template
+                          value_template: "{{ p | length == 3 and p[0] == 'timer' and p[1] | int(0) in [1, 2, 3] }}"
+                      then:
+                        - action: "timer.{{ 'start' if p[2] | int(0) > 0 else 'cancel' }}"
+                          target:
+                            entity_id: "timer.food_archiver_panel_{{ p[1] | int }}"
+                          data: "{{ {'duration': p[2] | int} if p[2] | int(0) > 0 else {} }}"
+                          continue_on_error: true
+                    - if:
+                        - condition: template
+                          value_template: "{{ p | length == 2 and p[0] == 'beep' and p[1] | float(0) > 0 }}"
+                      then:
+                        - action: esphome.e1003_food_panel_beep
+                          data:
+                            song: "ok:d=8,o=6,b=160:c,e,g"
+                            gain: "{{ p[1] | float(0) }}"
+                          continue_on_error: true
+
+  - id: food_archiver_panel_timer
+    alias: "Food Archiver: 패널 타이머 끝"
+    description: "패널에서 맞춘 요리 타이머가 끝나면 부저를 울리고 끝남 화면을 띄움. 서버에는 panel.py가 뒤에서 알려 가족 폰에 푸시가 감."
+    mode: queued
+    max: 3
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.food_archiver_panel_1
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.food_archiver_panel_2
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.food_archiver_panel_3
+    actions:
+      - action: shell_command.food_archiver_panel_rang
+        data:
+          slot: "{{ trigger.event.data.entity_id[-1:] }}"
+        response_variable: r
+        continue_on_error: true
+      # 출력: "beep 세기"(0 = 끔)와 끝남 화면 주소. panel.py가 실패해 세기를 못 받았으면 가장 크게 울린다
+      - variables:
+          lines: "{{ ((r.stdout if r is defined and r.returncode == 0 else '') | trim).splitlines() }}"
+      - variables:
+          beeps: "{{ lines | select('match', 'beep ') | list }}"
+          url: "{{ lines | select('match', 'http') | first | default('') }}"
+      - variables:
+          gain: "{{ (beeps[0].split(' ')[1] | float(0)) if beeps else 0.5 }}"
+      # 가락은 여기서 바꾼다(RTTTL)
+      - if:
+          - condition: template
+            value_template: "{{ gain > 0 }}"
+        then:
+          - action: esphome.e1003_food_panel_beep
+            data:
+              song: "timer:d=8,o=6,b=160:c,e,g,4p,c,e,g,4p,c,e,g,4p,c,e,g"
+              gain: "{{ gain }}"
+            continue_on_error: true
+      - if:
+          - condition: template
+            value_template: "{{ url | length > 0 }}"
+        then:
+          - action: esphome.e1003_food_panel_show
+            data:
+              url: "{{ url }}"
+
+  - id: food_archiver_panel_power
+    alias: "Food Archiver: 패널 전원 끊김"
+    description: "패널이 USB 전원(보조배터리·충전기)을 잃고 내장 배터리로 5분 넘게 돌면 서버에 알리고, 그 뒤 전원이 다시 들어오면 또 알림. 서버가 패널 설정의 전원을 보고 가족 폰에 푸시(배터리만이면 안 보냄). 케이블을 잠깐 뺐다 꽂는 것은 5분 안이라 끊김도 복귀도 안 알림."
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.e1003_food_panel_charger
+        to: "on battery"
+        for: "00:05:00"
+        id: lost
+      - trigger: template
+        value_template: "{{ states('sensor.e1003_food_panel_charger').startswith('usb') }}"
+        id: back
+    actions:
+      - choose:
+          # 끊김을 알린 적이 있을 때만 복귀도 알린다(그새 HA와 잠깐 끊겼다 붙은 것은 끊김 알림이 없어 조용함)
+          - conditions:
+              - condition: trigger
+                id: back
+              - condition: state
+                entity_id: input_boolean.food_archiver_panel_power_lost
+                state: "on"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.food_archiver_panel_power_lost
+              - action: shell_command.food_archiver_panel_powerback
+                data:
+                  pct: "{{ states('sensor.e1003_food_panel_battery') | float(-1) | round | int }}"
+                continue_on_error: true
+          - conditions:
+              - condition: trigger
+                id: lost
+              - condition: state
+                entity_id: input_boolean.food_archiver_panel_power_lost
+                state: "off"
+            sequence:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.food_archiver_panel_power_lost
+              - action: shell_command.food_archiver_panel_powerlost
+                data:
+                  pct: "{{ states('sensor.e1003_food_panel_battery') | float(-1) | round | int }}"
+                continue_on_error: true
+
+  - id: food_archiver_panel_battery
+    alias: "Food Archiver: 패널 배터리 부족"
+    description: "펌웨어의 배터리 절전 단계(sensor Power mode)가 eco(배터리가 기준 아래라 절전 모드)·off(다 돼서 꺼짐)로 바뀌면 서버에 알려 가족 폰에 푸시. 패널 설정의 전원과 상관없이. eco test(시험)는 안 알림."
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.e1003_food_panel_power_mode
+        to: "eco"
+        id: low
+      - trigger: state
+        entity_id: sensor.e1003_food_panel_power_mode
+        to: "off"
+        id: "off"
+      - trigger: state
+        entity_id: sensor.e1003_food_panel_power_mode
+        to: "usb"
+        id: usb
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: usb
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.food_archiver_panel_battery_low
+          - conditions:
+              - condition: trigger
+                id: low
+              - condition: state
+                entity_id: input_boolean.food_archiver_panel_battery_low
+                state: "off"
+            sequence:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.food_archiver_panel_battery_low
+              - action: shell_command.food_archiver_panel_battery
+                data:
+                  kind: low
+                  pct: "{{ states('sensor.e1003_food_panel_battery') | float(-1) | round | int }}"
+                continue_on_error: true
+          - conditions:
+              - condition: trigger
+                id: "off"
+            sequence:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.food_archiver_panel_battery_low
+              - action: shell_command.food_archiver_panel_battery
+                data:
+                  kind: "off"
+                  pct: "{{ states('sensor.e1003_food_panel_battery') | float(-1) | round | int }}"
+                continue_on_error: true
+
+  - id: food_archiver_panel_button
+    alias: "Food Archiver: 패널 본체 버튼"
+    description: "초록 = 서버 묶음을 다시 확인하고 지도, 오른쪽·왼쪽 = 목록 화면(칸 상세·장보기)의 다음·이전 쪽. wake = 패널이 절전 모드에서 깨어나 붙음(지금 띄운 것이 지도가 아니거나 옛 지도면 지도)."
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: event
+        event_type: esphome.food_panel_button
+    actions:
+      - action: shell_command.food_archiver_panel_button
+        data:
+          button: "{{ trigger.event.data.button }}"
+          url: "{{ trigger.event.data.url }}"
+        response_variable: r
+        continue_on_error: true
+      - if:
+          - condition: template
+            value_template: "{{ r is defined and r.returncode == 0 and (r.stdout | trim) | length > 0 }}"
+        then:
+          - action: esphome.e1003_food_panel_show
+            data:
+              url: "{{ r.stdout | trim }}"
+
+  - id: food_archiver_panel_sync
+    alias: "Food Archiver: 패널 화면 받아 두기"
+    description: "1분마다, 그리고 HA에서 무엇을 바꾸면(food_archiver_changed: 서비스·To-do·카드) 바로 서버 화면 묶음을 확인. 바뀌었으면 받아 두고 패널에 지도를 띄움."
+    mode: queued
+    max: 2
+    max_exceeded: silent
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: food_archiver_changed
+    actions:
+      - action: shell_command.food_archiver_panel_sync
+        response_variable: r
+        continue_on_error: true
+      - if:
+          - condition: template
+            value_template: "{{ r is defined and r.returncode == 0 and (r.stdout | trim) | length > 0 }}"
+        then:
+          - action: esphome.e1003_food_panel_show
+            data:
+              url: "{{ r.stdout | trim }}"
+
+  - id: food_archiver_panel_online
+    alias: "Food Archiver: 패널이 다시 켜지면 지도"
+    description: "재부팅·OTA 뒤 패널이 시험 화면 대신 지금 냉장고 지도를 띄우게. 절전 모드에서 다시 붙은 것은 펌웨어가 직접 청하므로(wake 버튼) 여기서는 안 함."
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: select.e1003_food_panel_refresh_mode
+        from: unavailable
+    actions:
+      - delay: 5
+      - condition: template
+        value_template: "{{ not states('sensor.e1003_food_panel_power_mode').startswith('eco') }}"
+      - action: shell_command.food_archiver_panel_map
+        response_variable: r
+        continue_on_error: true
+      - if:
+          - condition: template
+            value_template: "{{ r is defined and r.returncode == 0 and (r.stdout | trim) | length > 0 }}"
+        then:
+          - action: esphome.e1003_food_panel_show
+            data:
+              url: "{{ r.stdout | trim }}"

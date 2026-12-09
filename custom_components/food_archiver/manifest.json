@@ -1,0 +1,19 @@
+{
+  "domain": "food_archiver",
+  "name": "Food Archiver",
+  "version": "0.8.0",
+  "config_flow": true,
+  "documentation": "https://github.com/hyungyunlim/ha-food-archiver",
+  "issue_tracker": "https://github.com/hyungyunlim/ha-food-archiver/issues",
+  "iot_class": "cloud_polling",
+  "integration_type": "service",
+  "requirements": [],
+  "codeowners": [
+    "@hyungyunlim"
+  ],
+  "dependencies": [
+    "frontend",
+    "http",
+    "websocket_api"
+  ]
+}

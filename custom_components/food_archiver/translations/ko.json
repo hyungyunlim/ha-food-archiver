@@ -1,0 +1,301 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Food Archiver",
+        "description": "토큰 칸을 비우면 프리고 앱으로 연결해요. 다음 화면의 QR을 폰으로 찍으면 돼요. HA 기기 토큰이 이미 있으면 여기에 넣으세요.",
+        "data": {
+          "url": "서버 주소",
+          "token": "HA 기기 토큰(없으면 비워 두기)"
+        }
+      },
+      "pair": {
+        "title": "앱으로 연결",
+        "description": "프리고 앱의 **설정 → 기기 연결**에서 이 QR을 찍거나 코드 **{code}**를 넣으세요. 앱에서 연결한 뒤 아래 버튼을 누르세요. 코드는 5분 동안만 쓸 수 있어요.",
+        "data": {
+          "qr": "QR 코드"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Food Archiver 다시 연결",
+        "description": "{url} 서버가 이 Home Assistant를 더 받지 않아요(앱에서 연결을 끊었을 수 있어요). 토큰 칸을 비우면 프리고 앱으로 다시 이어요. 다음 화면의 QR을 폰으로 찍으면 돼요. HA 기기 토큰이 있으면 여기에 넣으세요.",
+        "data": {
+          "token": "HA 기기 토큰(없으면 비워 두기)"
+        }
+      },
+      "reconfigure": {
+        "title": "연결 바꾸기",
+        "description": "서버 주소를 바꾸거나 다시 연결해요. 토큰 칸을 비우면 프리고 앱으로 이어요. 다음 화면의 QR을 폰으로 찍으면 돼요. 전에 쓰던 연결은 앱 가족 화면의 Home Assistant 칸에 남으니 거기서 끊어 주세요.",
+        "data": {
+          "url": "서버 주소",
+          "token": "HA 기기 토큰(없으면 비워 두기)"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "서버가 이 토큰을 받지 않아요.",
+      "cannot_connect": "서버에 닿지 않아요.",
+      "pair_pending": "아직 연결되지 않았어요. 앱에서 QR을 찍어 연결한 뒤 다시 눌러 주세요.",
+      "pair_expired": "코드가 지났어요. 아래 새 QR을 찍어 주세요."
+    },
+    "abort": {
+      "already_configured": "이미 추가된 서버예요.",
+      "reauth_successful": "다시 연결했어요.",
+      "reconfigure_successful": "연결을 바꿨어요."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "expiring": {
+        "name": "곧 끝나는 재고"
+      },
+      "low": {
+        "name": "떨어져 가는 재고"
+      },
+      "waiting": {
+        "name": "확인 대기"
+      },
+      "shopping": {
+        "name": "장보기"
+      },
+      "stock": {
+        "name": "재고"
+      },
+      "recipes": {
+        "name": "만들 수 있는 레시피"
+      }
+    },
+    "todo": {
+      "shopping_coupang": {
+        "name": "쿠팡 장보기"
+      },
+      "shopping_oasis": {
+        "name": "오아시스 장보기"
+      },
+      "shopping_hansalim": {
+        "name": "한살림 장보기"
+      },
+      "shopping_kurly": {
+        "name": "컬리 장보기"
+      },
+      "shopping_costco": {
+        "name": "코스트코 장보기"
+      },
+      "shopping_walmart": {
+        "name": "월마트 장보기"
+      },
+      "shopping_target": {
+        "name": "타겟 장보기"
+      },
+      "shopping_instacart": {
+        "name": "인스타카트 장보기"
+      },
+      "shopping_any": {
+        "name": "어디서든 장보기"
+      }
+    },
+    "image": {
+      "panel_map": {
+        "name": "냉장고 지도"
+      }
+    }
+  },
+  "services": {
+    "used_up": {
+      "name": "다 씀",
+      "description": "재고를 다 썼다고 표시합니다.",
+      "fields": {
+        "item_id": {
+          "name": "품목 id",
+          "description": "보드의 재고 id"
+        },
+        "shop": {
+          "name": "장보기에 넣기",
+          "description": "같은 상품을 장보기에 넣습니다."
+        }
+      }
+    },
+    "low": {
+      "name": "조금 남음",
+      "description": "조금 남았다고 표시합니다.",
+      "fields": {
+        "item_id": {
+          "name": "품목 id",
+          "description": "보드의 재고 id"
+        }
+      }
+    },
+    "discard": {
+      "name": "버림",
+      "description": "버렸다고 표시합니다.",
+      "fields": {
+        "item_id": {
+          "name": "품목 id",
+          "description": "보드의 재고 id"
+        }
+      }
+    },
+    "move": {
+      "name": "옮기기",
+      "description": "다른 칸으로 옮깁니다. 냉장↔냉동이면 추정 유통기한을 다시 어림합니다.",
+      "fields": {
+        "item_id": {
+          "name": "품목 id",
+          "description": "보드의 재고 id"
+        },
+        "zone_id": {
+          "name": "칸 id",
+          "description": "보드(places → columns → zones)의 칸 id. 비우면 자리 미정으로 돌아가요."
+        }
+      }
+    },
+    "edit": {
+      "name": "날짜·수량 고치기",
+      "description": "재고의 유통기한이나 수량을 고칩니다. 여기서 넣은 날짜는 직접 넣은 날짜로 남아요.",
+      "fields": {
+        "item_id": {
+          "name": "품목 id",
+          "description": "보드의 재고 id"
+        },
+        "expires_at": {
+          "name": "유통기한",
+          "description": "새 유통기한. null이면 모름으로 지웁니다."
+        },
+        "quantity": {
+          "name": "수량",
+          "description": "새 수량. null이면 모름으로 지웁니다."
+        }
+      }
+    },
+    "add_shopping": {
+      "name": "장보기에 더하기",
+      "description": "장보기 목록에 하나 더합니다.",
+      "fields": {
+        "text": {
+          "name": "살 것",
+          "description": "예: 두부 2모. 이것이나 상품 id 중 하나는 있어야 해요."
+        },
+        "product_id": {
+          "name": "상품 id",
+          "description": "다시 살 재고의 상품 id(보드 items의 product_id)."
+        },
+        "channel": {
+          "name": "살 곳",
+          "description": "살 곳."
+        }
+      }
+    },
+    "add_place": {
+      "name": "보관 장소 더하기",
+      "description": "형태를 골라 보관 장소(냉장고·팬트리·김치냉장고 …)를 칸까지 한 번에 더합니다.",
+      "fields": {
+        "template": {
+          "name": "형태",
+          "description": "서버가 아는 형태."
+        },
+        "name": {
+          "name": "이름",
+          "description": "장소 이름. 비우면 형태의 기본 이름."
+        }
+      }
+    },
+    "rename_place": {
+      "name": "보관 장소 이름 바꾸기",
+      "description": "보관 장소의 이름을 바꿉니다.",
+      "fields": {
+        "place_id": {
+          "name": "장소 id",
+          "description": "보드의 장소 id(places)."
+        },
+        "name": {
+          "name": "이름",
+          "description": "새 이름."
+        }
+      }
+    },
+    "remove_place": {
+      "name": "보관 장소 지우기",
+      "description": "비어 있는 보관 장소를 지웁니다. 첫 장소는 지울 수 없어요.",
+      "fields": {
+        "place_id": {
+          "name": "장소 id",
+          "description": "보드의 장소 id(places)."
+        }
+      }
+    },
+    "add_zone": {
+      "name": "칸 더하기",
+      "description": "보관 장소의 기둥에 칸을 더합니다.",
+      "fields": {
+        "place_id": {
+          "name": "장소 id",
+          "description": "보드의 장소 id(places)."
+        },
+        "name": {
+          "name": "이름",
+          "description": "칸 이름. 가구 안에서 하나뿐이어야 해요."
+        },
+        "column": {
+          "name": "기둥",
+          "description": "기둥 이름. 있는 기둥이면 그 끝에, 새 이름이면 새 기둥으로."
+        },
+        "kind": {
+          "name": "종류",
+          "description": "새 기둥일 때만 필요해요."
+        }
+      }
+    },
+    "rename_zone": {
+      "name": "칸 이름 바꾸기",
+      "description": "칸의 이름을 바꿉니다.",
+      "fields": {
+        "zone_id": {
+          "name": "칸 id",
+          "description": "보드의 칸 id(places → columns → zones)."
+        },
+        "name": {
+          "name": "이름",
+          "description": "새 이름."
+        }
+      }
+    },
+    "remove_zone": {
+      "name": "칸 지우기",
+      "description": "비어 있는 칸을 지웁니다.",
+      "fields": {
+        "zone_id": {
+          "name": "칸 id",
+          "description": "보드의 칸 id(places → columns → zones)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "channel": {
+      "options": {
+        "coupang": "쿠팡",
+        "oasis": "오아시스",
+        "hansalim": "한살림",
+        "kurly": "컬리",
+        "costco": "코스트코",
+        "any": "어디서든"
+      }
+    },
+    "place_template": {
+      "options": {
+        "side_by_side": "양문형 냉장고",
+        "four_door": "4도어 냉장고",
+        "two_door": "2도어 냉장고",
+        "kimchi": "김치냉장고",
+        "pantry": "팬트리 선반"
+      }
+    },
+    "storage_kind": {
+      "options": {
+        "fridge": "냉장",
+        "freezer": "냉동",
+        "room": "실온"
+      }
+    }
+  }
+}
