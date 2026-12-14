@@ -13,7 +13,7 @@ The Home Assistant side of [Food Archiver](https://food.social-archive.org/?lang
 - Sensors: expiring soon, running low, stock, shopping list, recipes ready to cook, receipts waiting for confirmation.
 - Shopping lists as Home Assistant to-do lists, one per store your household shops at, kept in sync both ways.
 - A fridge map image entity and a dashboard card (`custom:food-archiver-card`) with each shelf and what is on it.
-- Actions for automations: `food_archiver.used_up`, `low`, `discard`, `move`, `edit`, `add_shopping`, and places and shelves.
+- Actions for automations: `food_archiver.used_up`, `low`, `discard`, `move`, `edit`, `add_shopping`, `rename_product`, and places and shelves.
 
 **The panel** (`panel/`, optional): a 10.3" e-ink touch screen, the [Seeed reTerminal E1003](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html) in the photos, that shows
 
@@ -102,7 +102,7 @@ MIT (see `LICENSE`), except `panel/esphome/components/it8951/`, a modified copy 
 - 센서: 곧 끝나요, 조금 남음, 재고, 장보기, 바로 만들 수 있는 레시피, 확인 대기 영수증.
 - 장보기를 Home Assistant 할 일 목록으로: 가구가 장보는 곳마다 하나, 양쪽으로 맞춰짐.
 - 냉장고 지도 이미지와 대시보드 카드(`custom:food-archiver-card`): 칸마다 무엇이 있는지.
-- 자동화에 쓰는 동작: `food_archiver.used_up`, `low`, `discard`, `move`, `edit`, `add_shopping`, 보관 장소·칸 고치기.
+- 자동화에 쓰는 동작: `food_archiver.used_up`, `low`, `discard`, `move`, `edit`, `add_shopping`, `rename_product`(상품 이름), 보관 장소·칸 고치기.
 
 **패널** (`panel/`, 선택): 사진 속 10.3인치 e-ink 터치 화면 [Seeed reTerminal E1003](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html)에
 

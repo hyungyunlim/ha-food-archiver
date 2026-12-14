@@ -185,6 +185,20 @@
         }
       }
     },
+    "rename_product": {
+      "name": "상품 이름 바꾸기",
+      "description": "상품의 이름을 바꿉니다. 그 상품의 재고가 모두 새 이름으로 보입니다.",
+      "fields": {
+        "product_id": {
+          "name": "상품 id",
+          "description": "보드의 상품 id(items → product_id)."
+        },
+        "name": {
+          "name": "이름",
+          "description": "새 이름, 100자까지."
+        }
+      }
+    },
     "add_place": {
       "name": "보관 장소 더하기",
       "description": "형태를 골라 보관 장소(냉장고·팬트리·김치냉장고 …)를 칸까지 한 번에 더합니다.",

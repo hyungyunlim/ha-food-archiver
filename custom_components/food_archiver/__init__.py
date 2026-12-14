@@ -59,6 +59,7 @@ ID = vol.All(cv.string, vol.Match(r"^[0-9A-Za-z-]{1,64}$"))
 PLACE = {vol.Required("place_id"): ID}
 ZONE = {vol.Required("zone_id"): ID}
 NAME = vol.All(cv.string, vol.Strip, vol.Length(min=1, max=30))  # 서버 places.ts NAME과 같게
+PRODUCT_NAME = vol.All(cv.string, vol.Strip, vol.Length(min=1, max=100))  # 서버 products.ts Patch의 name과 같게
 SERVICES: dict[str, tuple[vol.Schema, Any]] = {
     "used_up": (
         vol.Schema({**ITEM, vol.Optional("shop", default=False): cv.boolean}),
@@ -91,6 +92,11 @@ SERVICES: dict[str, tuple[vol.Schema, Any]] = {
             cv.has_at_least_one_key("text", "product_id"),
         ),
         lambda c: ("POST", "/shopping", dict(c.data)),
+    ),
+    # 상품 이름 바꾸기(앱 품목 시트의 이름 연필과 같은 PATCH /products/:id, 카드 시트의 연필). 이름은 상품 단위라 같은 상품의 다른 재고도 같이 바뀐다.
+    "rename_product": (
+        vol.Schema({vol.Required("product_id"): ID, vol.Required("name"): PRODUCT_NAME}),
+        lambda c: ("PATCH", f"/products/{c.data['product_id']}", {"name": c.data["name"]}),
     ),
     # 보관 장소와 칸(앱 설정 > 보관 장소, 서버 src/places.ts). 형태는 서버가 아는 것(food_archiver/places의 templates).
     # 재고가 있는 칸·첫 장소 지우기 같은 것은 서버가 409로 막고, 그 까닭은 const.REASONS로 보여 준다.

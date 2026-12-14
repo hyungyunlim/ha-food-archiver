@@ -127,6 +127,7 @@ async def test_services(hass, aioclient_mock):
     await setup(hass, aioclient_mock)
     aioclient_mock.patch(f"{URL}/stock/a", json={"changed": True}, headers=JSON)
     aioclient_mock.post(f"{URL}/shopping", json={"id": "s9"}, headers=JSON)
+    aioclient_mock.patch(f"{URL}/products/p-a", json={"id": "p-a", "name": "두부 한 모"}, headers=JSON)
     events = async_capture_events(hass, "food_archiver_changed")
 
     async def call(service: str, **data):
@@ -139,8 +140,12 @@ async def test_services(hass, aioclient_mock):
     assert await call("edit", item_id="a", expires_at=None, quantity=2) == ("PATCH", "/stock/a", {"expires_at": None, "quantity": 2})
     assert await call("add_shopping", product_id="p-a", channel="kurly") == ("POST", "/shopping", {"product_id": "p-a", "channel": "kurly"})
     assert await call("add_shopping", text="두부") == ("POST", "/shopping", {"text": "두부", "channel": "any"})
-    assert len(events) == 4  # 동작마다 패널에 다시 받으라고 알림
-    for service, data in (("edit", {"item_id": "a"}), ("add_shopping", {"channel": "any"}), ("add_shopping", {"text": "x", "channel": "emart"})):
+    # 상품 이름(카드 시트의 연필): 앞뒤 공백은 떼고 상품 PATCH로
+    assert await call("rename_product", product_id="p-a", name="  두부 한 모 ") == ("PATCH", "/products/p-a", {"name": "두부 한 모"})
+    assert len(events) == 5  # 동작마다 패널에 다시 받으라고 알림
+    bad = (("edit", {"item_id": "a"}), ("add_shopping", {"channel": "any"}), ("add_shopping", {"text": "x", "channel": "emart"}),
+           ("rename_product", {"product_id": "p-a", "name": "   "}), ("rename_product", {"name": "두부"}), ("rename_product", {"product_id": "p-a", "name": "가" * 101}))  # fmt: skip
+    for service, data in bad:
         with pytest.raises(vol.Invalid):
             await hass.services.async_call(DOMAIN, service, data, blocking=True)
 

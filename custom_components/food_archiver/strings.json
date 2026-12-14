@@ -185,6 +185,20 @@
         }
       }
     },
+    "rename_product": {
+      "name": "Rename product",
+      "description": "Change a product's name. Every stock item of that product shows the new name.",
+      "fields": {
+        "product_id": {
+          "name": "Product ID",
+          "description": "Product id from the board (items → product_id)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "New name, up to 100 characters."
+        }
+      }
+    },
     "add_place": {
       "name": "Add storage place",
       "description": "Add a storage place (fridge, pantry, kimchi fridge …) from a shape template, with its shelves.",

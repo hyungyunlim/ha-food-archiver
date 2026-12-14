@@ -8,6 +8,7 @@
 // 오늘 뭐 해 먹지(보드에 얹힌 recipes).
 // 보기는 지도 ↔ 목록(앱 재고 화면처럼: 찾기, 곧 끝나요·조금 남음·자리 미정으로 거르기, 정렬. 고른 보기·정렬은 그 브라우저에 기억).
 // 통합 0.5부터: [보관 장소] — 형태를 골라 장소 더하기, 이름 바꾸기·지우기, 칸 더하기·이름·지우기(앱 설정 > 보관 장소와 같은 서버 길).
+// 통합 0.8.3부터: 시트 제목 옆 연필로 상품 이름 바꾸기(rename_product 서비스, 앱 품목 시트와 같은 PATCH /products/:id. 그 전 통합에서는 연필이 안 보임).
 // 통합 0.8.1부터 화면 언어: HA 사용자 언어(hass.language)가 한국어면 한국어, 영어면 영어, 둘 다 아니면 가구 언어(보드 home.lang).
 // 글자는 쓰는 곳 옆에 tr('한국어', 'English')로(패널 server/src/panel/screens.ts와 같은 방식). 장소·칸·상품 이름은 서버가 준 그대로.
 
@@ -264,6 +265,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .top { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
 .top h2 { flex: 1 1 auto; font-size: 18px; font-weight: 700; margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
 .top .st { margin-top: -2px; }
+.top .ib { flex: none; margin-top: -6px; }
 .x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin: -6px -8px 0 0; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); }
 .x:hover { background: var(--secondary-background-color); }
 .photo { display: block; width: 100%; max-height: 240px; object-fit: contain; border-radius: 14px; margin-bottom: 12px; background: var(--secondary-background-color); }
@@ -734,7 +736,8 @@ class FoodArchiverCard extends HTMLElement {
   _openSheet(itemId) {
     this._sheetItem = itemId;
     this._sheetError = null;
-    this._sheetMode = 'main'; // 'date' = 유통기한 고치기
+    this._sheetMode = 'main'; // 'date' = 유통기한 고치기, 'name' = 상품 이름 바꾸기
+    this._dateDraft = this._nameDraft = null;
     this._renderSheet();
   }
 
@@ -763,10 +766,18 @@ class FoodArchiverCard extends HTMLElement {
     const services = this._hass?.services?.food_archiver ?? {};
     const canEdit = 'edit' in services;
     const canShop = !!services.add_shopping?.fields?.product_id;
+    const canRename = 'rename_product' in services; // 통합 0.8.3부터
     const listed = b.shopping.some((s) => s.product_id === item.product_id && s.status !== 'bought');
     const tile = (act, icon, label, attrs = busy) => `<button class="tile" data-act="${act}"${attrs}>${ic(icon)}${label}</button>`;
     const acts =
-      this._sheetMode === 'date'
+      this._sheetMode === 'name'
+        ? `<div class="edit"><label for="fa-name">${tr('상품 이름 (같은 상품의 다른 재고도 바뀌어요)', 'Product name (changes it for every item of this product)')}</label>
+        <input id="fa-name" type="text" maxlength="100" autocomplete="off" value="${esc(this._nameDraft ?? item.name)}"${busy}>
+        <div class="main-acts">
+          <button data-act="name_save" class="btn primary"${busy}>${tr('저장', 'Save')}</button>
+          <button data-act="name_cancel" class="btn"${busy}>${tr('취소', 'Cancel')}</button>
+        </div></div>`
+        : this._sheetMode === 'date'
         ? `<div class="edit"><label for="fa-date">${tr('유통기한 고치기 (직접 넣은 날짜로 저장)', 'Edit use-by date (saved as entered)')}</label>
         <input id="fa-date" type="date" value="${esc(this._dateDraft ?? item.expires_at ?? b.today)}"${busy}>
         <div class="main-acts">
@@ -790,7 +801,9 @@ class FoodArchiverCard extends HTMLElement {
     const el = document.createElement('div');
     el.className = 'backdrop';
     el.innerHTML = `<div class="sheet" role="dialog" aria-label="${esc(item.name)}">
-      <div class="top">${img ? '' : sticker(item, 44, b, null)}<h2>${esc(item.name)}</h2><button class="x" data-act="close" aria-label="${tr('닫기', 'Close')}" title="${tr('닫기', 'Close')}">${ic('close')}</button></div>
+      <div class="top">${img ? '' : sticker(item, 44, b, null)}<h2>${esc(item.name)}</h2>${
+        canRename && this._sheetMode !== 'name' ? `<button class="ib" data-act="name" aria-label="${tr('이름 바꾸기', 'Rename')}" title="${tr('이름 바꾸기', 'Rename')}"${busy}>${ic('pencil')}</button>` : ''
+      }<button class="x" data-act="close" aria-label="${tr('닫기', 'Close')}" title="${tr('닫기', 'Close')}">${ic('close')}</button></div>
       ${img ? `<img class="photo" src="${img}" alt="">` : ''}
       <div class="rows"><div class="row"><b>${tr('칸', 'Shelf')}</b><span>${esc(zone?.name ?? INBOX())}</span></div>
       ${item.purchased_at ? `<div class="row"><b>${tr('산 날', 'Bought')}</b><span>${md(item.purchased_at)}${item.store ? ` · ${esc(item.store)}` : ''}</span></div>` : ''}
@@ -805,20 +818,24 @@ class FoodArchiverCard extends HTMLElement {
       const act = e.target.closest('button')?.dataset.act;
       if (act) this._act(act, item);
     });
-    el.addEventListener('keydown', (e) => e.key === 'Escape' && this._closeSheet());
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this._sheetMode === 'main' ? this._closeSheet() : this._act(`${this._sheetMode}_cancel`, item);
+      else if (e.key === 'Enter' && !e.isComposing && e.target.id === 'fa-name') this._act('name_save', item); // 한글 조합 중 Enter는 글자 확정
+    });
     el.querySelector('input[type=file]').addEventListener('change', (e) => e.target.files[0] && this._upload(item, e.target.files[0]));
     // 고르던 날짜는 보드가 바뀌어 시트를 다시 그려도 남게
     el.querySelector('input[type=date]')?.addEventListener('input', (e) => (this._dateDraft = e.target.value));
+    el.querySelector('#fa-name')?.addEventListener('input', (e) => (this._nameDraft = e.target.value));
     root.appendChild(el);
-    el.querySelector(this._sheetMode === 'date' ? 'input[type=date]' : '[data-act=close]').focus({ preventScroll: true });
+    el.querySelector({ date: 'input[type=date]', name: '#fa-name' }[this._sheetMode] ?? '[data-act=close]').focus({ preventScroll: true });
   }
 
   async _act(act, item) {
     if (act === 'close') return this._closeSheet();
     if (act === 'photo') return this._layer.shadowRoot.querySelector('.backdrop input[type=file]').click();
-    if (act === 'date' || act === 'date_cancel') {
-      this._sheetMode = act === 'date' ? 'date' : 'main';
-      this._dateDraft = null;
+    if (act === 'date' || act === 'date_cancel' || act === 'name' || act === 'name_cancel') {
+      this._sheetMode = act.endsWith('_cancel') ? 'main' : act;
+      this._dateDraft = this._nameDraft = null;
       this._sheetError = null;
       return this._renderSheet();
     }
@@ -834,15 +851,22 @@ class FoodArchiverCard extends HTMLElement {
       this._sheetError = tr('날짜를 골라 주세요. 모르면 [모름].', "Pick a date, or [Unknown] if you don't know it.");
       return this._renderSheet();
     }
+    const name = act === 'name_save' ? this._layer.shadowRoot.querySelector('#fa-name').value.trim() : null;
+    if (act === 'name_save' && !name) {
+      this._sheetError = tr('이름을 넣어 주세요.', 'Enter a name.');
+      return this._renderSheet();
+    }
+    if (act === 'name_save' && name === item.name) return this._act('name_cancel', item); // 바뀐 게 없음
     const calls = {
       used_up: ['used_up', { item_id: item.id, shop: false }],
       used_up_shop: ['used_up', { item_id: item.id, shop: true }],
       shop: ['add_shopping', { product_id: item.product_id, channel: channelOf(item, this._board) }],
       date_save: ['edit', { item_id: item.id, expires_at: day }],
       date_clear: ['edit', { item_id: item.id, expires_at: null }],
+      name_save: ['rename_product', { product_id: item.product_id, name }],
     };
     const [service, data] = calls[act] ?? [act, { item_id: item.id }];
-    const stay = act === 'shop' || act.startsWith('date_'); // 품목이 그대로 남는 동작은 시트를 닫지 않고 바뀐 것을 보여 준다
+    const stay = act === 'shop' || act.startsWith('date_') || act.startsWith('name_'); // 품목이 그대로 남는 동작은 시트를 닫지 않고 바뀐 것을 보여 준다
     this._busy = true;
     this._sheetError = null;
     this._renderSheet();
