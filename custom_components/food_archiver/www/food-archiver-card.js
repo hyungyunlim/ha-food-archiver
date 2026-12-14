@@ -34,7 +34,7 @@ const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 // 보관 장소(냉장고·팬트리·김치냉장고 …). places가 없는 옛 보드면 layout을 냉장고 하나로(앱 lib/board.tsx placesOf와 같음)
 const placesOf = (b) => (b.places?.length ? b.places.filter((p) => p.columns.length) : b.layout.length ? [{ id: '', name: tr('냉장고', 'Fridge'), columns: b.layout }] : []);
 const zonesOf = (b) => placesOf(b).flatMap((p) => p.columns.flatMap((c) => c.zones));
-const trackOf = (c) => (c.door ? 'minmax(120px, 0.6fr)' : c.kind === 'freezer' ? 'minmax(200px, 1.8fr)' : 'minmax(230px, 2.2fr)');
+const trackOf = (c) => (c.door ? 'minmax(150px, 0.8fr)' : c.kind === 'freezer' ? 'minmax(200px, 1.8fr)' : 'minmax(230px, 2.2fr)');
 // 칸 이름에서 이미 보이는 말(장소 이름, 냉장·냉동)을 뗀다: "팬트리 선반 1" → "선반 1", 영어 칸은 "Fridge shelf 1" → "Shelf 1"(패널 bareEn)
 const zoneLabel = (place, col, z) => {
   if (col.door && col.zones.length === 1) return '';
@@ -55,8 +55,63 @@ function chipOf(item, today) {
   else if (left !== null && left <= BADGE_DAYS) badge = tr(`D-${left}`, `${left}d`) + star;
   else if (item.level === 'low') badge = tr('조금', 'Low');
   else if (item.quantity > 1) badge = String(item.quantity);
-  return { label: badge ? `${shortName(item.name)} ${badge}` : shortName(item.name), urgent: left !== null && left <= URGENT_DAYS, low: item.level === 'low', left };
+  // urgent: 이틀 안(앱·패널과 같은 기준). gone: 그중 지났거나 오늘까지 → 꽉 채움, 나머지 urgent는 옅게 채움
+  return { name: shortName(item.name), badge, urgent: left !== null && left <= URGENT_DAYS, gone: left !== null && left <= 0, low: item.level === 'low', left };
 }
+
+// 아이콘: HA 프런트엔드처럼 mdi 경로를 SVG로 바로 그린다(ha-icon을 기다리지 않음). 경로는 HA hass_frontend/static/mdi에서 옮김(Pictogrammers, Apache 2.0).
+const ICONS = {
+  map: 'M20.5,3L20.34,3.03L15,5.1L9,3L3.36,4.9C3.15,4.97 3,5.15 3,5.38V20.5A0.5,0.5 0 0,0 3.5,21L3.66,20.97L9,18.9L15,21L20.64,19.1C20.85,19.03 21,18.85 21,18.62V3.5A0.5,0.5 0 0,0 20.5,3M10,5.47L14,6.87V18.53L10,17.13V5.47M5,6.46L8,5.45V17.15L5,18.31V6.46M19,17.54L16,18.55V6.86L19,5.7V17.54Z',
+  list: 'M7,5H21V7H7V5M7,13V11H21V13H7M4,4.5A1.5,1.5 0 0,1 5.5,6A1.5,1.5 0 0,1 4,7.5A1.5,1.5 0 0,1 2.5,6A1.5,1.5 0 0,1 4,4.5M4,10.5A1.5,1.5 0 0,1 5.5,12A1.5,1.5 0 0,1 4,13.5A1.5,1.5 0 0,1 2.5,12A1.5,1.5 0 0,1 4,10.5M7,19V17H21V19H7M4,16.5A1.5,1.5 0 0,1 5.5,18A1.5,1.5 0 0,1 4,19.5A1.5,1.5 0 0,1 2.5,18A1.5,1.5 0 0,1 4,16.5Z',
+  fridge: 'M9,21V22H7V21A2,2 0 0,1 5,19V4A2,2 0 0,1 7,2H17A2,2 0 0,1 19,4V19A2,2 0 0,1 17,21V22H15V21H9M7,4V9H17V4H7M7,19H17V11H7V19M8,12H10V15H8V12M8,6H10V8H8V6Z',
+  chef: 'M12.5,1.5C10.73,1.5 9.17,2.67 8.67,4.37C8.14,4.13 7.58,4 7,4A4,4 0 0,0 3,8C3,9.82 4.24,11.41 6,11.87V19H19V11.87C20.76,11.41 22,9.82 22,8A4,4 0 0,0 18,4C17.42,4 16.86,4.13 16.33,4.37C15.83,2.67 14.27,1.5 12.5,1.5M12,10.5H13V17.5H12V10.5M9,12.5H10V17.5H9V12.5M15,12.5H16V17.5H15V12.5M6,20V21A1,1 0 0,0 7,22H18A1,1 0 0,0 19,21V20H6Z',
+  cart: 'M17,18A2,2 0 0,1 19,20A2,2 0 0,1 17,22C15.89,22 15,21.1 15,20C15,18.89 15.89,18 17,18M1,2H4.27L5.21,4H20A1,1 0 0,1 21,5C21,5.17 20.95,5.34 20.88,5.5L17.3,11.97C16.96,12.58 16.3,13 15.55,13H8.1L7.2,14.63L7.17,14.75A0.25,0.25 0 0,0 7.42,15H19V17H7C5.89,17 5,16.1 5,15C5,14.65 5.09,14.32 5.24,14.04L6.6,11.59L3,4H1V2M7,18A2,2 0 0,1 9,20A2,2 0 0,1 7,22C5.89,22 5,21.1 5,20C5,18.89 5.89,18 7,18M16,11L18.78,6H6.14L8.5,11H16Z',
+  cartPlus: 'M11 9H13V6H16V4H13V1H11V4H8V6H11M7 18C5.9 18 5 18.9 5 20S5.9 22 7 22 9 21.1 9 20 8.1 18 7 18M17 18C15.9 18 15 18.9 15 20S15.9 22 17 22 19 21.1 19 20 18.1 18 17 18M7.2 14.8V14.7L8.1 13H15.5C16.2 13 16.9 12.6 17.2 12L21.1 5L19.4 4L15.5 11H8.5L4.3 2H1V4H3L6.6 11.6L5.2 14C5.1 14.3 5 14.6 5 15C5 16.1 5.9 17 7 17H19V15H7.4C7.3 15 7.2 14.9 7.2 14.8Z',
+  done: 'M0.41,13.41L6,19L7.41,17.58L1.83,12M22.24,5.58L11.66,16.17L7.5,12L6.07,13.41L11.66,19L23.66,7M18,7L16.59,5.58L10.24,11.93L11.66,13.34L18,7Z',
+  low: 'M6,2H18V8H18V8L14,12L18,16V16H18V22H6V16H6V16L10,12L6,8V8H6V2M16,16.5L12,12.5L8,16.5V20H16V16.5M12,11.5L16,7.5V4H8V7.5L12,11.5M10,6H14V6.75L12,8.75L10,6.75V6Z',
+  move: 'M21,9L17,5V8H10V10H17V13M7,11L3,15L7,19V16H14V14H7V11Z',
+  date: 'M19 3H18V1H16V3H8V1H6V3H5C3.89 3 3 3.9 3 5V19C3 20.11 3.9 21 5 21H19C20.11 21 21 20.11 21 19V5C21 3.9 20.11 3 19 3M19 19H5V9H19V19M19 7H5V5H19V7Z',
+  camera: 'M20,4H16.83L15,2H9L7.17,4H4A2,2 0 0,0 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V6A2,2 0 0,0 20,4M20,18H4V6H8.05L9.88,4H14.12L15.95,6H20V18M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15Z',
+  trash: 'M9,3V4H4V6H5V19A2,2 0 0,0 7,21H17A2,2 0 0,0 19,19V6H20V4H15V3H9M7,6H17V19H7V6M9,8V17H11V8H9M13,8V17H15V8H13Z',
+  close: 'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z',
+  pencil: 'M14.06,9L15,9.94L5.92,19H5V18.08L14.06,9M17.66,3C17.41,3 17.15,3.1 16.96,3.29L15.13,5.12L18.88,8.87L20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18.17,3.09 17.92,3 17.66,3M14.06,6.19L3,17.25V21H6.75L17.81,9.94L14.06,6.19Z',
+  plus: 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z',
+  listed: 'M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22 22 17.5 22 12 17.5 2 12 2M10 17L5 12L6.41 10.59L10 14.17L17.59 6.58L19 8L10 17Z',
+  receipt: 'M19.5 3.5L18 2L16.5 3.5L15 2L13.5 3.5L12 2L10.5 3.5L9 2L7.5 3.5L6 2L4.5 3.5L3 2V22L4.5 20.5L6 22L7.5 20.5L9 22L10.5 20.5L12 22L13.5 20.5L15 22L16.5 20.5L18 22L19.5 20.5L21 22V2L19.5 3.5M19 19H5V5H19V19M6 15H18V17H6M6 11H18V13H6M6 7H18V9H6V7Z',
+  inbox: 'M2 12H4V17H20V12H22V17C22 18.11 21.11 19 20 19H4C2.9 19 2 18.11 2 17V12M12 15L17.55 9.54L16.13 8.13L13 11.25V2H11V11.25L7.88 8.13L6.46 9.55L12 15Z',
+};
+const ic = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+
+// 스티커(앱 components/ui.tsx Sticker와 같은 차례): 상품 사진 → 재료 아이콘(서버가 보드에 싣는 icon, 그림은 icon_base) → 이름 첫 글자.
+// photo는 받아 둔 사진 주소(받는 중이면 null이라 아이콘이 먼저 보임).
+function sticker(item, size, b, photo) {
+  const s = `style="--s:${size}px"`;
+  if (photo) return `<img class="st ph" ${s} src="${photo}" alt="">`;
+  if (item.icon && b?.icon_base) return `<span class="st ic${size < 32 ? ' sm' : ''}" ${s}><img src="${esc(b.icon_base + item.icon)}.png" alt=""></span>`;
+  return `<span class="st lt" ${s}>${esc([...shortName(item.name)][0] ?? '')}</span>`;
+}
+
+// 사진·아이콘·칩 모양은 카드와 떠 있는 층(끄는 칩, 시트)이 같이 쓴다
+const SHARED_CSS = `
+.i { width: 18px; height: 18px; fill: currentColor; flex: none; }
+.st { flex: none; width: var(--s); height: var(--s); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }
+img.st { object-fit: contain; border-radius: calc(var(--s) * 0.18); }
+.st.ic, .st.lt { border-radius: 50%; background: color-mix(in srgb, var(--primary-color) 14%, var(--card-background-color, #fff)); }
+.st.ic img { width: 68%; height: 68%; object-fit: contain; }
+.st.ic.sm img { width: 80%; height: 80%; }
+.st.lt { font-weight: 700; font-size: calc(var(--s) * 0.42); color: var(--primary-color); line-height: 1; }
+.chip { font: inherit; font-size: 13px; line-height: 17px; display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 32px; box-sizing: border-box;
+  padding: 3px 8px 3px 4px; border-radius: 9px; border: 1px solid var(--divider-color); background: var(--card-background-color, var(--ha-card-background, #fff));
+  color: var(--primary-text-color); text-align: left; }
+.chip .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.chip .bd { flex: none; font-size: 12px; font-weight: 700; color: var(--primary-color); }
+.chip.urgent { background: color-mix(in srgb, var(--primary-color) 16%, var(--card-background-color, #fff)); border-color: color-mix(in srgb, var(--primary-color) 55%, transparent); }
+.chip.gone { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
+.chip.gone .bd { color: inherit; }
+.chip.low:not(.urgent) { border-style: dashed; border-color: var(--secondary-text-color); }
+.chip.mini .nm { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.chip.big { min-height: 40px; font-size: 14px; gap: 7px; padding: 3px 10px 3px 4px; border-radius: 11px; }
+`;
 // HA는 서비스가 거절한 까닭 앞에 "Validation error: "를 붙여 준다 → 떼고 보여 준다
 const errText = (err) => String(err?.message ?? err).replace(/^Validation error: /, '');
 const byExpiry = (a, b) => (a.expires_at ?? '9999').localeCompare(b.expires_at ?? '9999') || a.name.localeCompare(b.name);
@@ -127,111 +182,139 @@ async function toJpeg(file) {
 
 const CARD_CSS = `
 :host { display: block; }
-ha-card { padding: 12px 12px 8px; color: var(--primary-text-color); }
-.head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 4px 8px; }
-.tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.seg { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 8px; overflow: hidden; }
-.seg button, .tool { font: inherit; font-size: 0.85em; padding: 5px 10px; border: none; background: none; color: var(--primary-text-color); cursor: pointer; }
-.seg button.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
-.tool { border: 1px solid var(--divider-color); border-radius: 8px; }
-.filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 2px 8px; }
-.filters input, .filters select { font: inherit; font-size: 0.9em; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color);
+ha-card { padding: 14px 14px 10px; color: var(--primary-text-color); font-size: 14px; container-type: inline-size; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.head { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
+.title { font-size: 20px; font-weight: 700; line-height: 26px; display: block; }
+.date { color: var(--secondary-text-color); font-size: 12px; line-height: 16px; display: block; }
+.tools { display: flex; align-items: center; gap: 8px; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 10px; background: var(--secondary-background-color); }
+.seg button { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 32px; border: none; border-radius: 8px; background: none; color: var(--secondary-text-color); }
+.seg button.on { background: var(--card-background-color, #fff); color: var(--primary-text-color); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+.tool { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--divider-color); border-radius: 10px; background: none; font-size: 13px; }
+.tool .i { width: 18px; height: 18px; color: var(--secondary-text-color); }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 6px; }
+.filters input, .filters select { font: inherit; font-size: 14px; height: 36px; box-sizing: border-box; padding: 0 10px; border-radius: 10px; border: 1px solid var(--divider-color);
   background: var(--card-background-color, var(--ha-card-background, #fff)); color: var(--primary-text-color); color-scheme: light dark; }
-.filters input { flex: 1 1 140px; min-width: 0; }
-.fchip { font: inherit; font-size: 0.85em; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--divider-color); background: none; color: var(--primary-text-color); cursor: pointer; }
+.filters input { flex: 1 1 160px; min-width: 0; }
+.fchip { font-size: 13px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--divider-color); background: none; }
 .fchip.on { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
-.li { font: inherit; text-align: left; display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 4px; border: none; border-top: 1px solid var(--divider-color);
-  background: none; color: var(--primary-text-color); cursor: pointer; }
+.li { text-align: left; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 4px; border: none; border-top: 1px solid var(--divider-color); background: none; }
 .li:first-child { border-top: none; }
 .li .main { flex: 1 1 auto; min-width: 0; }
 .li .name, .li .sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.li .sub { font-size: 0.8em; color: var(--secondary-text-color); }
-.li .when { flex: none; font-size: 0.85em; padding: 2px 8px; border-radius: 6px; border: 1.5px solid transparent; }
-.li .when.urgent { background: var(--primary-text-color); color: var(--card-background-color, var(--ha-card-background, #fff)); }
-.li.low .when { border: 1.5px dashed var(--primary-text-color); }
-.title { font-size: 1.25em; font-weight: 600; }
-.date { color: var(--secondary-text-color); }
-.inbox { border: 1px dashed var(--divider-color); border-radius: 10px; padding: 6px 8px; margin-bottom: 10px; }
-.inbox.empty { border-style: solid; color: var(--secondary-text-color); font-size: 0.9em; }
-.label { font-size: 0.8em; color: var(--secondary-text-color); margin: 0 0 4px 2px; }
+.li .name { font-weight: 500; }
+.li .sub { font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; }
+.li .when { flex: none; font-size: 12px; padding: 3px 8px; border-radius: 999px; color: var(--secondary-text-color); border: 1px solid transparent; }
+.li .when.soon { font-weight: 700; color: var(--primary-color); }
+.li .when.urgent { background: color-mix(in srgb, var(--primary-color) 16%, transparent); }
+.li .when.gone { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+.li.low .when:not(.urgent) { border: 1px dashed var(--secondary-text-color); color: var(--secondary-text-color); }
+.inbox { border: 1px dashed var(--secondary-text-color); border-radius: 12px; padding: 8px 10px 10px; margin-bottom: 14px; }
+.inbox.empty { border: 1px dashed var(--divider-color); color: var(--secondary-text-color); font-size: 12px; padding: 8px 10px; }
+.inbox .label { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--primary-text-color); margin: 0 0 8px; font-size: 13px; }
+.inbox .label .i { width: 16px; height: 16px; color: var(--secondary-text-color); }
+.inbox .label span { font-weight: 400; color: var(--secondary-text-color); }
+.label { font-size: 12px; color: var(--secondary-text-color); margin: 0 0 6px 2px; }
 .scroller { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
-.place-title { font-weight: 600; margin: 10px 4px 6px; }
-.today { margin: 8px 4px 0; font-size: 0.9em; }
-.today b { font-weight: 600; margin-right: 6px; }
-.today span { color: var(--secondary-text-color); }
-.cols { display: grid; gap: 8px; }
-.col-title { font-weight: 600; font-size: 0.9em; margin: 0 0 4px 4px; white-space: nowrap; }
-.box { border: 2px solid var(--primary-text-color); border-radius: 10px; display: flex; flex-direction: column; height: calc(100% - 26px); min-height: 120px; overflow: hidden; }
-.zone { flex: 1 1 auto; min-height: 52px; padding: 4px 6px 6px; border-top: 1px solid var(--divider-color); }
+.place-title { font-weight: 700; font-size: 15px; margin: 16px 2px 8px; }
+.cols { display: grid; gap: 10px; }
+.col-title { font-weight: 600; font-size: 13px; color: var(--secondary-text-color); margin: 0 0 6px 2px; white-space: nowrap; }
+.box { border: 1px solid var(--divider-color); border-radius: 14px; display: flex; flex-direction: column; height: calc(100% - 25px); min-height: 96px; overflow: hidden; }
+.zone { flex: 1 1 auto; min-height: 44px; padding: 6px 8px 8px; border-top: 1px solid var(--divider-color); }
 .zone:first-child { border-top: none; }
-.pick { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px;
-  padding: 8px 10px; border-radius: 10px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 500; }
-.pick button { font: inherit; padding: 6px 14px; border-radius: 8px; border: none; background: var(--card-background-color, #fff); color: var(--primary-text-color); cursor: pointer; }
+.pick { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px;
+  padding: 8px 10px; border-radius: 12px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 500; }
+.pick button { padding: 6px 14px; border-radius: 8px; border: none; background: var(--card-background-color, #fff); color: var(--primary-text-color); }
 .picking .zone { cursor: pointer; }
-.picking .zone:hover, .picking .zone:active { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18); }
-.inbox.drop { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18); border-color: var(--primary-color); border-style: solid; }
+.picking .zone:hover, .picking .zone:active, .zone.drop, .inbox.drop { background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
+.zone.drop { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+.inbox.drop { border-color: var(--primary-color); border-style: solid; }
 .picking-inbox { cursor: pointer; }
-.zone.drop { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18); outline: 2px solid var(--primary-color); outline-offset: -2px; }
-.chips { display: flex; flex-wrap: wrap; gap: 5px; }
-.chip { font: inherit; font-size: 0.85em; line-height: 1.2; display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
-  padding: 4px 9px; border-radius: 8px; border: 1.5px solid var(--primary-text-color); background: var(--card-background-color, var(--ha-card-background, #fff));
-  color: var(--primary-text-color); cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
-.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip.urgent { background: var(--primary-text-color); color: var(--card-background-color, var(--ha-card-background, #fff)); }
-.chip.low { border-style: dashed; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .chip.pending { opacity: 0.55; }
 .chip.lifted { opacity: 0.3; }
-.chip img { width: 26px; height: 26px; object-fit: cover; border-radius: 5px; margin: -2px 0 -2px -5px; }
-.foot { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--secondary-text-color); font-size: 0.8em; margin: 8px 4px 0; }
+.today { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 2px 0; }
+.today b { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; margin-right: 4px; }
+.today b .i { color: var(--secondary-text-color); }
+.recipe { display: inline-flex; align-items: baseline; gap: 6px; padding: 5px 12px; border-radius: 999px; background: var(--secondary-background-color); font-size: 13px; }
+.recipe span { font-size: 12px; color: var(--secondary-text-color); }
+.foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--secondary-text-color); font-size: 12px; margin: 12px 2px 0;
+  padding-top: 10px; border-top: 1px solid var(--divider-color); }
+.stats { display: flex; flex-wrap: wrap; gap: 14px; }
+.stats span { display: inline-flex; align-items: center; gap: 5px; }
+.stats .i { width: 16px; height: 16px; }
+.stats b { color: var(--primary-text-color); font-weight: 600; }
 .msg { padding: 16px; color: var(--secondary-text-color); }
-.toast { position: sticky; bottom: 4px; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--error-color, #db4437); color: #fff; font-size: 0.85em; }
+/* 폰 폭: 자리 미정 줄은 앱처럼 옆으로 넘긴다(한 줄에 하나씩 쌓이지 않게) */
+@container (max-width: 520px) { .inbox .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -10px; padding: 0 10px 2px; scrollbar-width: none; } .inbox .chip { flex: none; } }
+.toast { position: sticky; bottom: 4px; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--error-color, #db4437); color: #fff; font-size: 13px; }
 `;
 
 // 끄는 칩과 품목 시트는 body 아래 따로 둔다(섹션 보기의 container-type 안에서는 position: fixed가 화면 기준이 아님).
 const LAYER_CSS = `
-.ghost { position: fixed; left: 0; top: 0; z-index: 10000; pointer-events: none; padding: 4px 9px; border-radius: 8px; font-size: 14px;
-  border: 1.5px solid var(--primary-text-color); background: var(--card-background-color, #fff); color: var(--primary-text-color);
-  box-shadow: 0 6px 18px rgba(0,0,0,0.3); white-space: nowrap; font-family: var(--ha-font-family-body, Roboto, sans-serif); }
-.ghost.urgent { background: var(--primary-text-color); color: var(--card-background-color, #fff); }
+:host { font-family: var(--ha-font-family-body, Roboto, sans-serif); }
+button { font: inherit; color: inherit; cursor: pointer; }
+.ghost { position: fixed; left: 0; top: 0; z-index: 10000; pointer-events: none; white-space: nowrap; border: 2px solid var(--primary-color); box-shadow: 0 6px 18px rgba(0,0,0,0.3); }
 .backdrop { position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,0.45); display: flex; align-items: flex-end; justify-content: center; }
-.sheet { width: min(480px, 100%); max-height: 90vh; overflow-y: auto; box-sizing: border-box; padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
-  border-radius: 16px 16px 0 0; background: var(--card-background-color, #fff); color: var(--primary-text-color);
-  font-family: var(--ha-font-family-body, Roboto, sans-serif); }
-@media (min-width: 600px) { .backdrop { align-items: center; } .sheet { border-radius: 16px; } }
-.sheet h2 { font-size: 1.15em; margin: 0 0 10px; line-height: 1.35; }
-.sheet img { width: 100%; max-height: 240px; object-fit: contain; border-radius: 10px; margin-bottom: 10px; background: var(--secondary-background-color); }
-.row { display: flex; gap: 8px; margin: 4px 0; font-size: 0.95em; }
-.row b { flex: 0 0 72px; color: var(--secondary-text-color); font-weight: 500; }
-.acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
-.acts button { font: inherit; padding: 11px 8px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--secondary-background-color, #f5f5f5);
-  color: var(--primary-text-color); cursor: pointer; }
-.acts button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
-.acts button:disabled { opacity: 0.5; }
-.acts .wide { grid-column: 1 / -1; }
-.err { color: var(--error-color, #db4437); margin-top: 10px; font-size: 0.9em; }
+.sheet { width: min(480px, 100%); max-height: 90vh; overflow-y: auto; box-sizing: border-box; padding: 16px 18px calc(18px + env(safe-area-inset-bottom));
+  border-radius: 22px 22px 0 0; background: var(--card-background-color, #fff); color: var(--primary-text-color); font-size: 14px; }
+@media (min-width: 600px) { .backdrop { align-items: center; } .sheet { border-radius: 22px; } }
+.top { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.top h2 { flex: 1 1 auto; font-size: 18px; font-weight: 700; margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.top .st { margin-top: -2px; }
+.x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin: -6px -8px 0 0; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); }
+.x:hover { background: var(--secondary-background-color); }
+.photo { display: block; width: 100%; max-height: 240px; object-fit: contain; border-radius: 14px; margin-bottom: 12px; background: var(--secondary-background-color); }
+.rows { border: 1px solid var(--divider-color); border-radius: 14px; padding: 4px 12px; }
+.row { display: flex; gap: 8px; padding: 7px 0; border-top: 1px solid var(--divider-color); }
+.row:first-child { border-top: none; }
+.row b { flex: 0 0 76px; color: var(--secondary-text-color); font-weight: 400; }
+.main-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--divider-color);
+  background: var(--card-background-color, #fff); font-weight: 600; text-align: center; }
+.btn.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
+.btn.wide { grid-column: 1 / -1; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; margin-top: 8px; }
+@media (max-width: 480px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
+.tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 64px; padding: 6px 4px; border: none; border-radius: 12px;
+  background: var(--secondary-background-color, #f2f2f2); font-size: 12px; line-height: 15px; text-align: center; word-break: keep-all; }
+.tile .i { width: 22px; height: 22px; }
+.tile[data-on] .i { color: var(--success-color, #43a047); }
+.tile.danger { color: var(--error-color, #db4437); }
+.btn:disabled, .tile:disabled { opacity: 0.45; cursor: default; }
+.err { color: var(--error-color, #db4437); margin-top: 10px; font-size: 13px; }
 .edit { margin-top: 14px; }
-.edit label { display: block; font-size: 0.9em; color: var(--secondary-text-color); margin-bottom: 6px; }
-.pl { border-top: 1px solid var(--divider-color); padding: 10px 0; }
+.edit label { display: block; font-size: 13px; color: var(--secondary-text-color); margin-bottom: 6px; }
+.edit input { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; border-radius: 12px; border: 1px solid var(--divider-color);
+  background: var(--secondary-background-color, #f5f5f5); color: var(--primary-text-color); color-scheme: light dark; }
+.pl { border-top: 1px solid var(--divider-color); padding: 12px 0; }
+.top + .pl { border-top: none; padding-top: 0; }
 .pl-head, .pl-zone { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.pl-head b { font-size: 1.05em; }
-.pl-col { margin: 10px 0 2px; font-size: 0.85em; font-weight: 600; }
-.pl-col span, .pl-zone i { color: var(--secondary-text-color); font-weight: 400; font-style: normal; }
-.pl-zone { padding: 3px 0 3px 10px; font-size: 0.95em; }
-.pl-acts { display: flex; gap: 6px; flex: none; }
-.pl button, .pform button { font: inherit; font-size: 0.85em; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--divider-color);
-  background: var(--secondary-background-color, #f5f5f5); color: var(--primary-text-color); cursor: pointer; }
-.pl button:disabled, .pform button:disabled { opacity: 0.45; cursor: default; }
+.pl-head b { font-size: 15px; }
+.pl-col { margin: 10px 0 2px; font-size: 13px; font-weight: 600; color: var(--secondary-text-color); }
+.pl-col span, .pl-zone i { font-weight: 400; font-style: normal; color: var(--secondary-text-color); }
+.pl-zone { min-height: 36px; padding-left: 10px; }
+.pl-acts { display: flex; gap: 2px; flex: none; }
+.ib { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); }
+.ib:hover { background: var(--secondary-background-color); }
+.ib:disabled { opacity: 0.35; cursor: default; background: none; }
+.pl-add { display: inline-flex; align-items: center; gap: 4px; margin: 4px 0 0 4px; padding: 6px 10px; border: 1px dashed var(--divider-color); border-radius: 10px; background: none;
+  color: var(--secondary-text-color); font-size: 13px; }
+.pl-add .i { width: 16px; height: 16px; }
+.pl-tpl { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pl-tpl button { display: inline-flex; align-items: center; gap: 4px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--divider-color); background: none; font-size: 13px; }
+.pl-tpl .i { width: 16px; height: 16px; color: var(--primary-color); }
+.pform { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 6px 10px; }
+.pform span { flex: 1 1 100%; font-size: 13px; }
+.pform input { flex: 1 1 140px; min-width: 0; font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider-color);
+  background: var(--secondary-background-color, #f5f5f5); color: var(--primary-text-color); color-scheme: light dark; }
+.pform button { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--card-background-color, #fff); font-size: 13px; }
+.pform button:disabled { opacity: 0.45; cursor: default; }
 .pform button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
 .pform button.danger { background: var(--error-color, #db4437); color: #fff; border-color: var(--error-color, #db4437); }
-.pl-add { margin: 4px 0 0 10px; }
-.pl-tpl { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.pform { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 6px 10px; }
-.pform span { flex: 1 1 100%; font-size: 0.9em; }
-.pform input { flex: 1 1 140px; min-width: 0; font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--divider-color);
-  background: var(--secondary-background-color, #f5f5f5); color: var(--primary-text-color); color-scheme: light dark; }
 .sheet .msg { padding: 16px 0; color: var(--secondary-text-color); }
-.edit input { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; border-radius: 10px; border: 1px solid var(--divider-color);
-  background: var(--secondary-background-color, #f5f5f5); color: var(--primary-text-color); color-scheme: light dark; }
 `;
 
 class FoodArchiverCard extends HTMLElement {
@@ -304,7 +387,7 @@ class FoodArchiverCard extends HTMLElement {
     window.addEventListener('touchmove', this._blockScroll, { passive: false });
     if (!this._layer) {
       this._layer = document.createElement('div');
-      this._layer.attachShadow({ mode: 'open' }).innerHTML = `<style>${LAYER_CSS}</style>`;
+      this._layer.attachShadow({ mode: 'open' }).innerHTML = `<style>${SHARED_CSS}${LAYER_CSS}</style>`;
       document.body.appendChild(this._layer);
     }
     this._render();
@@ -368,11 +451,15 @@ class FoodArchiverCard extends HTMLElement {
     return cur?.url ?? null;
   }
 
-  _chip(item, today, withThumb) {
+  // look: big = 자리 미정 줄(스티커 30), full = 칸(22), mini = 좁은 도어(사진이 있을 때만 18. 앱 지도 칩의 LOOK과 같은 생각)
+  _chip(item, today, look) {
     const c = chipOf(item, today);
-    const img = withThumb && item.has_image ? this._thumb(item) : null;
-    const cls = ['chip', c.urgent && 'urgent', c.low && 'low', this._override.has(item.id) && 'pending'].filter(Boolean).join(' ');
-    return `<button class="${cls}" data-item="${esc(item.id)}" title="${esc(item.name)}">${img ? `<img src="${img}" alt="">` : ''}<span>${esc(c.label)}</span></button>`;
+    const photo = item.has_image ? this._thumb(item) : null;
+    const size = look === 'big' ? 30 : look === 'mini' ? 18 : 22;
+    const cls = ['chip', look !== 'full' && look, c.urgent && 'urgent', c.gone && 'gone', c.low && 'low', this._override.has(item.id) && 'pending'].filter(Boolean).join(' ');
+    return `<button class="${cls}" data-item="${esc(item.id)}" title="${esc(item.name)}">${look === 'mini' && !photo ? '' : sticker(item, size, this._board, photo)}<span class="nm">${esc(c.name)}</span>${
+      c.badge ? `<b class="bd">${esc(c.badge)}</b>` : ''
+    }</button>`;
   }
 
   // 목록 한 줄: 이름, 칸·산 곳·수량, 오른쪽에 유통기한(지도 칩과 같은 표시: 급하면 검은 바탕, 조금 남음은 점선, *는 추정)
@@ -388,8 +475,8 @@ class FoodArchiverCard extends HTMLElement {
         const when = left === null ? '' : `${left < 0 ? tr('지남', 'Expired') : left === 0 ? tr('오늘', 'Today') : left <= BADGE_DAYS ? tr(`D-${left}`, `${left}d`) : md(i.expires_at)}${star}`;
         const qty = i.quantity > 1 ? tr(`${i.quantity}${i.unit ?? '개'}`, i.unit ? `${i.quantity} ${i.unit}` : `×${i.quantity}`) : '';
         const sub = [i.zone_id ? (zoneName.get(i.zone_id) ?? tr('다른 곳', 'Elsewhere')) : INBOX(), i.store, qty, i.level === 'low' ? tr('조금 남음', 'Running low') : ''].filter(Boolean).join(' · ');
-        return `<button class="li${i.level === 'low' ? ' low' : ''}" data-item="${esc(i.id)}" title="${esc(i.name)}"><span class="main"><span class="name">${esc(shortName(i.name))}</span><span class="sub">${esc(sub)}</span></span>${
-          when || i.level === 'low' ? `<span class="when${left !== null && left <= URGENT_DAYS ? ' urgent' : ''}">${esc(when || tr('조금', 'Low'))}</span>` : ''
+        return `<button class="li${i.level === 'low' ? ' low' : ''}" data-item="${esc(i.id)}" title="${esc(i.name)}">${sticker(i, 40, b, i.has_image ? this._thumb(i) : null)}<span class="main"><span class="name">${esc(shortName(i.name))}</span><span class="sub">${esc(sub)}</span></span>${
+          when || i.level === 'low' ? `<span class="when${left !== null && left <= BADGE_DAYS ? ' soon' : ''}${left !== null && left <= URGENT_DAYS ? ' urgent' : ''}${left !== null && left <= 0 ? ' gone' : ''}">${esc(when || tr('조금', 'Low'))}</span>` : ''
         }</button>`;
       })
       .join('');
@@ -419,7 +506,7 @@ class FoodArchiverCard extends HTMLElement {
                   const zi = items.filter((i) => i.zone_id === z.id).sort(byExpiry);
                   const label = zoneLabel(place, col, z);
                   return `<div class="zone" data-zone="${esc(z.id)}">${label || zi.length ? `<div class="label">${esc(label)}${zi.length ? `${label ? ' · ' : ''}${nItems(zi.length)}` : ''}</div>` : ''}<div class="chips">${zi
-                    .map((i) => this._chip(i, b.today, false))
+                    .map((i) => this._chip(i, b.today, col.door ? 'mini' : 'full'))
                     .join('')}</div></div>`;
                 })
                 .join('')}</div></div>`,
@@ -436,14 +523,14 @@ class FoodArchiverCard extends HTMLElement {
       // 오늘 뭐 해 먹지(앱 홈과 같은 고르기): 통합 0.4가 보드에 얹은 레시피 요약
       const picks = (b.recipes?.picks ?? []).map(
         (r) =>
-          `${esc(r.title ?? tr('이름 없는 레시피', 'Untitled recipe'))} <span>${
+          `<span class="recipe">${esc(r.title ?? tr('이름 없는 레시피', 'Untitled recipe'))}<span>${
             r.missing.length ? esc(tr(`${r.missing.join('·')} 없음`, `missing ${r.missing.join(', ')}`)) : tr('바로 가능', 'ready to cook')
-          }</span>`,
+          }</span></span>`,
       );
       const list = this._view === 'list';
       const canPlaces = 'add_place' in (this._hass?.services?.food_archiver ?? {}); // 통합 0.5부터
-      const canEdit = !!this._hass?.services?.food_archiver?.edit;
-      const view = (v, label) => `<button data-view="${v}"${this._view === v ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${label}</button>`;
+      const view = (v, icon, label) =>
+        `<button data-view="${v}" aria-label="${label}" title="${label}"${this._view === v ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${ic(icon)}</button>`;
       const pickName = esc(shortName(items.find((i) => i.id === this._picking)?.name ?? ''));
       const main = list
         ? `<div class="filters"><input id="fa-q" type="search" placeholder="${tr('이름·브랜드·산 곳 찾기', 'Search name, brand, store')}" aria-label="${tr('재고 찾기', 'Search items')}" value="${esc(this._list.q)}">${Object.entries(STATUS_LABEL)
@@ -453,27 +540,30 @@ class FoodArchiverCard extends HTMLElement {
             .join('')}</select></div><div class="list">${this._listHtml(b, items)}</div>`
         : `${
             inbox.length
-              ? `<div class="inbox${this._picking ? ' picking-inbox' : ''}" data-zone=""><div class="label">${INBOX()} · ${nItems(inbox.length)} — ${tr('칸으로 끌어 옮기세요', 'drag them onto a shelf')}</div><div class="chips">${inbox.map((i) => this._chip(i, b.today, true)).join('')}</div></div>`
+              ? `<div class="inbox${this._picking ? ' picking-inbox' : ''}" data-zone=""><div class="label">${ic('inbox')}${INBOX()} <span>${nItems(inbox.length)} · ${tr('칸으로 끌어 옮기세요', 'drag them onto a shelf')}</span></div><div class="chips">${inbox
+                  .map((i) => this._chip(i, b.today, 'big'))
+                  .join('')}</div></div>`
               : `<div class="inbox empty${this._picking ? ' picking-inbox' : ''}" data-zone="">${tr(`${INBOX()} 없음 — 잘못 놓은 것은 여기로 끌면 돌아와요`, 'Nothing unsorted — drag an item here to take it off its shelf')}</div>`
           }
         <div class="places${this._picking ? ' picking' : ''}">${sections}</div>`;
       body = `
-        <div class="head"><span class="title">${tr('우리집 냉장고', 'Our fridge')}</span><span class="tools"><span class="seg" role="group" aria-label="${tr('보기', 'View')}">${view('map', tr('지도', 'Map'))}${view('list', tr('목록', 'List'))}</span>${
-          canPlaces ? `<button class="tool" data-open="places">${tr('보관 장소', 'Storage')}</button>` : ''
-        }<span class="date">${md(b.today)} (${weekday})</span></span></div>
+        <div class="head"><span><span class="date">${md(b.today)} (${weekday}) · ${nItems(items.length)}</span><span class="title">${tr('우리집 냉장고', 'Our fridge')}</span></span><span class="tools">${
+          canPlaces ? `<button class="tool" data-open="places">${ic('fridge')}${tr('보관 장소', 'Storage')}</button>` : ''
+        }<span class="seg" role="group" aria-label="${tr('보기', 'View')}">${view('map', 'map', tr('지도', 'Map'))}${view('list', 'list', tr('목록', 'List'))}</span></span></div>
         ${
           this._picking
             ? `<div class="pick"><span>${tr(`옮길 칸을 누르세요 · ${pickName}`, `Tap the shelf to move ${pickName} to`)}</span><button class="pick-cancel">${tr('취소', 'Cancel')}</button></div>`
             : ''
         }
         ${main}
-        ${picks.length ? `<div class="today"><b>${tr('오늘 뭐 해 먹지', 'What to cook today')}</b>${picks.join(' · ')}</div>` : ''}
-        <div class="foot"><span>${tr('장보기', 'Shopping list')} ${toBuy}${lowCount ? ` · ${tr('조금 남음', 'Running low')} ${lowCount}` : ''}${b.waiting_count ? ` · ${tr('확인 대기 영수증', 'Receipts to review')} ${b.waiting_count}` : ''}</span><span>${tr(
-          `* 유통기한 추정 · 누르면 다 씀${canEdit ? '·날짜' : ''}·사진`,
-          `* Estimated use-by date · Tap for used up${canEdit ? ', date' : ''}, photo`,
-        )}</span></div>`;
+        ${picks.length ? `<div class="today"><b>${ic('chef')}${tr('오늘 뭐 해 먹지', 'What to cook today')}</b>${picks.join('')}</div>` : ''}
+        <div class="foot"><span class="stats"><span>${ic('cart')}${tr('장보기', 'Shopping list')} <b>${toBuy}</b></span>${
+          lowCount ? `<span>${ic('low')}${tr('조금 남음', 'Running low')} <b>${lowCount}</b></span>` : ''
+        }${b.waiting_count ? `<span>${ic('receipt')}${tr('확인 대기', 'To review')} <b>${b.waiting_count}</b></span>` : ''}</span>${
+          items.some((i) => i.expires_at && i.expiry_source === 'estimated') ? `<span>${tr('* 추정한 유통기한', '* Estimated use-by date')}</span>` : ''
+        }</div>`;
     }
-    this.shadowRoot.innerHTML = `<style>${CARD_CSS}</style><ha-card>${body}${this._toast ? `<div class="toast">${esc(this._toast)}</div>` : ''}</ha-card>`;
+    this.shadowRoot.innerHTML = `<style>${SHARED_CSS}${CARD_CSS}</style><ha-card>${body}${this._toast ? `<div class="toast">${esc(this._toast)}</div>` : ''}</ha-card>`;
     this.shadowRoot.querySelectorAll('.scroller').forEach((el, i) => (el.scrollLeft = lefts[i] ?? 0));
     if (caret) {
       const again = this.shadowRoot.getElementById('fa-q');
@@ -548,10 +638,10 @@ class FoodArchiverCard extends HTMLElement {
     if (!p || p.dragging) return;
     p.dragging = true;
     navigator.vibrate?.(15);
-    p.chip.classList.add('lifted');
     p.ghost = document.createElement('div');
-    p.ghost.className = `ghost${p.chip.classList.contains('urgent') ? ' urgent' : ''}`;
-    p.ghost.textContent = p.chip.textContent;
+    p.ghost.className = `${p.chip.className.replace(/\bpending\b/, '')} ghost`;
+    p.ghost.innerHTML = p.chip.innerHTML; // 카드가 그린(이스케이프한) 칩 그대로: 사진·이름·D-day
+    p.chip.classList.add('lifted');
     p.ghost.style.transform = `translate(${p.x + 12}px, ${p.y - 18}px)`;
     this._layer.shadowRoot.appendChild(p.ghost);
   }
@@ -674,36 +764,38 @@ class FoodArchiverCard extends HTMLElement {
     const canEdit = 'edit' in services;
     const canShop = !!services.add_shopping?.fields?.product_id;
     const listed = b.shopping.some((s) => s.product_id === item.product_id && s.status !== 'bought');
+    const tile = (act, icon, label, attrs = busy) => `<button class="tile" data-act="${act}"${attrs}>${ic(icon)}${label}</button>`;
     const acts =
       this._sheetMode === 'date'
         ? `<div class="edit"><label for="fa-date">${tr('유통기한 고치기 (직접 넣은 날짜로 저장)', 'Edit use-by date (saved as entered)')}</label>
         <input id="fa-date" type="date" value="${esc(this._dateDraft ?? item.expires_at ?? b.today)}"${busy}>
-        <div class="acts">
-          <button data-act="date_save" class="primary"${busy}>${tr('저장', 'Save')}</button>
-          <button data-act="date_clear"${busy}>${tr('모름', 'Unknown')}</button>
-          <button data-act="date_cancel" class="wide"${busy}>${tr('취소', 'Cancel')}</button>
+        <div class="main-acts">
+          <button data-act="date_save" class="btn primary"${busy}>${tr('저장', 'Save')}</button>
+          <button data-act="date_clear" class="btn"${busy}>${tr('모름', 'Unknown')}</button>
+          <button data-act="date_cancel" class="btn wide"${busy}>${tr('취소', 'Cancel')}</button>
         </div></div>`
-        : `<div class="acts">
-        <button data-act="used_up"${busy}>${tr('다 씀', 'Used up')}</button>
-        <button data-act="used_up_shop" class="primary"${busy}>${tr('다 씀하고 장보기', 'Used up, add to shopping list')}</button>
-        <button data-act="low"${off(item.level === 'low')}>${tr('조금 남음', 'Running low')}</button>
-        <button data-act="discard"${busy}>${tr('버림', 'Throw out')}</button>
-        <button data-act="move"${busy}>${tr('옮기기', 'Move')}</button>
-        ${canEdit ? `<button data-act="date"${busy}>${tr('날짜', 'Date')}</button>` : ''}
-        ${canShop ? `<button data-act="shop"${off(listed)}>${listed ? tr('장보기에 있음', 'On shopping list') : tr('장보기에 추가', 'Add to shopping list')}</button>` : ''}
-        <button data-act="photo"${busy}>${item.has_image ? tr('사진 바꾸기', 'Change photo') : tr('사진 넣기', 'Add photo')}</button>
-        <button data-act="close" class="wide">${tr('닫기', 'Close')}</button>
+        : `<div class="main-acts">
+        <button class="btn" data-act="used_up"${busy}>${ic('done')}${tr('다 씀', 'Used up')}</button>
+        <button class="btn primary" data-act="used_up_shop"${busy}>${ic('cart')}${tr('다 씀하고 장보기', 'Used up, add to list')}</button>
+      </div>
+      <div class="tiles">
+        ${tile('low', 'low', tr('조금 남음', 'Running low'), off(item.level === 'low'))}
+        ${tile('move', 'move', tr('옮기기', 'Move'))}
+        ${canEdit ? tile('date', 'date', tr('날짜', 'Date')) : ''}
+        ${canShop ? tile('shop', listed ? 'listed' : 'cartPlus', listed ? tr('장보기에 있음', 'On the list') : tr('장보기에 추가', 'Add to list'), `${off(listed)}${listed ? ' data-on' : ''}`) : ''}
+        ${tile('photo', 'camera', item.has_image ? tr('사진 바꾸기', 'Change photo') : tr('사진 넣기', 'Add photo'))}
+        ${tile('discard', 'trash', tr('버림', 'Throw out'))}
       </div>`;
     const qty = tr(`${item.quantity}${item.unit ?? ''}`, item.unit ? `${item.quantity} ${item.unit}` : String(item.quantity));
     const el = document.createElement('div');
     el.className = 'backdrop';
     el.innerHTML = `<div class="sheet" role="dialog" aria-label="${esc(item.name)}">
-      ${img ? `<img src="${img}" alt="">` : ''}
-      <h2>${esc(item.name)}</h2>
-      <div class="row"><b>${tr('칸', 'Shelf')}</b><span>${esc(zone?.name ?? INBOX())}</span></div>
+      <div class="top">${img ? '' : sticker(item, 44, b, null)}<h2>${esc(item.name)}</h2><button class="x" data-act="close" aria-label="${tr('닫기', 'Close')}" title="${tr('닫기', 'Close')}">${ic('close')}</button></div>
+      ${img ? `<img class="photo" src="${img}" alt="">` : ''}
+      <div class="rows"><div class="row"><b>${tr('칸', 'Shelf')}</b><span>${esc(zone?.name ?? INBOX())}</span></div>
       ${item.purchased_at ? `<div class="row"><b>${tr('산 날', 'Bought')}</b><span>${md(item.purchased_at)}${item.store ? ` · ${esc(item.store)}` : ''}</span></div>` : ''}
       <div class="row"><b>${tr('유통기한', 'Use by')}</b><span>${item.expires_at ? `${md(item.expires_at)}${item.expiry_source === 'estimated' ? tr(' (추정)', ' (estimated)') : ''}${when}` : tr('모름', 'Unknown')}</span></div>
-      ${item.quantity ? `<div class="row"><b>${tr('수량', 'Quantity')}</b><span>${esc(qty)}${item.level === 'low' ? tr(' · 조금 남음', ' · running low') : ''}</span></div>` : ''}
+      ${item.quantity ? `<div class="row"><b>${tr('수량', 'Quantity')}</b><span>${esc(qty)}${item.level === 'low' ? tr(' · 조금 남음', ' · running low') : ''}</span></div>` : ''}</div>
       ${acts}
       ${this._sheetError ? `<div class="err">${esc(this._sheetError)}</div>` : ''}
       <input type="file" accept="image/*" capture="environment" hidden>
@@ -799,41 +891,43 @@ class FoodArchiverCard extends HTMLElement {
         ? `<div class="pform"><span>${esc(f.label)}</span><button data-pact="submit" class="danger"${dis}>${tr('지우기', 'Delete')}</button><button data-pact="cancel"${dis}>${tr('취소', 'Cancel')}</button></div>`
         : `<div class="pform"><input type="text" maxlength="30" value="${esc(f.value)}" placeholder="${esc(f.label)}" aria-label="${esc(f.label)}"${dis}><button data-pact="submit" class="primary"${dis}>${esc(f.submit)}</button><button data-pact="cancel"${dis}>${tr('취소', 'Cancel')}</button></div>`;
     };
-    const rename = tr('이름', 'Rename');
+    const rename = tr('이름 바꾸기', 'Rename');
     const remove = tr('지우기', 'Delete');
+    const ib = (act, icon, label, attrs, off = false) =>
+      `<button class="ib" data-pact="${act}" ${attrs} aria-label="${label}" title="${label}"${pl.busy || off ? ' disabled' : ''}>${ic(icon)}</button>`;
     const places = (pl.data?.places ?? [])
       .map((p, pi) => {
         const id = `data-id="${esc(p.id)}"`;
         // 첫 장소는 패널이 그리므로 지우지 않는다(서버도 막음). id가 없는 옛 배치는 칸만 고친다.
-        const acts = p.id ? `<span class="pl-acts">${btn('rename_place', rename, id)}${pi > 0 ? btn('remove_place', remove, id) : ''}</span>` : '';
+        const acts = p.id ? `<span class="pl-acts">${ib('rename_place', 'pencil', rename, id)}${pi > 0 ? ib('remove_place', 'trash', remove, id) : ''}</span>` : '';
         const cols = p.columns
           .map(
             (col) => `<div class="pl-col">${esc(col.title)} <span>${KIND_LABEL[col.kind] ? tr(...KIND_LABEL[col.kind]) : ''}</span></div>${col.zones
               .map(
-                (z) => `<div class="pl-zone"><span>${esc(z.name)}${z.count ? ` <i>${nItems(z.count)}</i>` : ''}</span><span class="pl-acts">${btn('rename_zone', rename, `data-id="${esc(z.id)}"`)}${btn(
+                (z) => `<div class="pl-zone"><span>${esc(z.name)}${z.count ? ` <i>${nItems(z.count)}</i>` : ''}</span><span class="pl-acts">${ib('rename_zone', 'pencil', rename, `data-id="${esc(z.id)}"`)}${ib(
                   'remove_zone',
-                  remove,
-                  `data-id="${esc(z.id)}"${z.count ? ` title="${tr('재고가 있으면 지울 수 없어요', "Shelves with items can't be deleted")}"` : ''}`,
+                  'trash',
+                  z.count ? tr('재고가 있으면 지울 수 없어요', "Shelves with items can't be deleted") : remove,
+                  `data-id="${esc(z.id)}"`,
                   z.count > 0,
                 )}</span></div>${formRow(`zone:${z.id}`)}`,
               )
-              .join('')}${p.id ? `${btn('add_zone', tr(`+ ${esc(col.title)}에 칸 더하기`, `+ Add a shelf to ${esc(col.title)}`), `class="pl-add" ${id} data-col="${esc(col.title)}"`)}${formRow(`col:${p.id}:${col.title}`)}` : ''}`,
+              .join('')}${p.id ? `${btn('add_zone', `${ic('plus')}${tr(`${esc(col.title)}에 칸 더하기`, `Add a shelf to ${esc(col.title)}`)}`, `class="pl-add" ${id} data-col="${esc(col.title)}"`)}${formRow(`col:${p.id}:${col.title}`)}` : ''}`,
           )
           .join('');
         return `<div class="pl"><div class="pl-head"><b>${esc(p.name)}</b>${acts}</div>${formRow(`place:${p.id}`)}${cols}</div>`;
       })
       .join('');
     const adder = pl.data
-      ? `<div class="pl"><div class="pl-head"><b>${tr('보관 장소 더하기', 'Add storage place')}</b></div><div class="pl-tpl">${pl.data.templates.map((t) => btn('add_place', esc(t.label), `data-id="${esc(t.key)}"`)).join('')}</div>${formRow('new')}</div>`
+      ? `<div class="pl"><div class="pl-head"><b>${tr('보관 장소 더하기', 'Add storage place')}</b></div><div class="pl-tpl">${pl.data.templates.map((t) => btn('add_place', `${ic('plus')}${esc(t.label)}`, `data-id="${esc(t.key)}"`)).join('')}</div>${formRow('new')}</div>`
       : '';
     const title = tr('보관 장소', 'Storage places');
     const el = document.createElement('div');
     el.className = 'backdrop';
     el.innerHTML = `<div class="sheet" role="dialog" aria-label="${title}">
-      <h2>${title}</h2>
+      <div class="top"><h2>${title}</h2><button class="x" data-pact="close" aria-label="${tr('닫기', 'Close')}" title="${tr('닫기', 'Close')}">${ic('close')}</button></div>
       ${pl.data ? places + adder : pl.error ? '' : `<div class="msg">${tr('불러오는 중…', 'Loading…')}</div>`}
       ${pl.error ? `<div class="err">${esc(pl.error)}</div>` : ''}
-      <div class="acts"><button data-pact="close" class="wide">${tr('닫기', 'Close')}</button></div>
     </div>`;
     el.addEventListener('click', (e) => {
       if (e.target === el) return this._closeSheet();
