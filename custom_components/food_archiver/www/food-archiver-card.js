@@ -81,6 +81,14 @@ const ICONS = {
   receipt: 'M19.5 3.5L18 2L16.5 3.5L15 2L13.5 3.5L12 2L10.5 3.5L9 2L7.5 3.5L6 2L4.5 3.5L3 2V22L4.5 20.5L6 22L7.5 20.5L9 22L10.5 20.5L12 22L13.5 20.5L15 22L16.5 20.5L18 22L19.5 20.5L21 22V2L19.5 3.5M19 19H5V5H19V19M6 15H18V17H6M6 11H18V13H6M6 7H18V9H6V7Z',
   inbox: 'M2 12H4V17H20V12H22V17C22 18.11 21.11 19 20 19H4C2.9 19 2 18.11 2 17V12M12 15L17.55 9.54L16.13 8.13L13 11.25V2H11V11.25L7.88 8.13L6.46 9.55L12 15Z',
 };
+// 시트 제목 + 연필: 마지막 낱말과 연필을 붙여 줄이 바뀌어도 연필이 혼자 다음 줄로 가지 않게(너무 긴 낱말이면 그냥 둠)
+const titleWithPen = (name, pen) => {
+  if (!pen) return esc(name);
+  const at = name.lastIndexOf(' ') + 1;
+  const last = name.slice(at);
+  const width = [...last].reduce((w, ch) => w + (ch > '\u1100' ? 1 : 0.55), 0); // 한글·한자 한 칸, 영문·숫자 반 칸쯤(18px 굵은 글자로 폰에서 한 줄 ≈ 13칸)
+  return width > 12 ? `${esc(name)}${pen}` : `${esc(name.slice(0, at))}<span class="nw">${esc(last)}${pen}</span>`;
+};
 const ic = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
 // 스티커(앱 components/ui.tsx Sticker와 같은 차례): 상품 사진 → 재료 아이콘(서버가 보드에 싣는 icon, 그림은 icon_base) → 이름 첫 글자.
@@ -262,11 +270,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .sheet { width: min(480px, 100%); max-height: 90vh; overflow-y: auto; box-sizing: border-box; padding: 16px 18px calc(18px + env(safe-area-inset-bottom));
   border-radius: 22px 22px 0 0; background: var(--card-background-color, #fff); color: var(--primary-text-color); font-size: 14px; }
 @media (min-width: 600px) { .backdrop { align-items: center; } .sheet { border-radius: 22px; } }
-.top { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
-.top h2 { flex: 1 1 auto; font-size: 18px; font-weight: 700; margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
-.top .st { margin-top: -2px; }
-.top .ib { flex: none; margin-top: -6px; }
-.x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin: -6px -8px 0 0; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); }
+.top { display: flex; align-items: center; gap: 12px; min-height: 44px; margin-bottom: 12px; }
+.top h2 { flex: 1 1 auto; min-width: 0; font-size: 18px; font-weight: 700; margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
+/* 이름 바로 뒤의 연필: 이름이 여러 줄이면 마지막 줄 끝에 붙는다 */
+.pen { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin: -4px 0 -4px 2px; vertical-align: middle;
+  border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); }
+.pen .i { width: 18px; height: 18px; }
+.nw { white-space: nowrap; }
+.pen:hover { background: var(--secondary-background-color); }
+.pen:disabled { opacity: 0.45; cursor: default; }
+.x { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin: 0 -8px 0 0; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); }
 .x:hover { background: var(--secondary-background-color); }
 .photo { display: block; width: 100%; max-height: 240px; object-fit: contain; border-radius: 14px; margin-bottom: 12px; background: var(--secondary-background-color); }
 .rows { border: 1px solid var(--divider-color); border-radius: 14px; padding: 4px 12px; }
@@ -801,9 +814,7 @@ class FoodArchiverCard extends HTMLElement {
     const el = document.createElement('div');
     el.className = 'backdrop';
     el.innerHTML = `<div class="sheet" role="dialog" aria-label="${esc(item.name)}">
-      <div class="top">${img ? '' : sticker(item, 44, b, null)}<h2>${esc(item.name)}</h2>${
-        canRename && this._sheetMode !== 'name' ? `<button class="ib" data-act="name" aria-label="${tr('이름 바꾸기', 'Rename')}" title="${tr('이름 바꾸기', 'Rename')}"${busy}>${ic('pencil')}</button>` : ''
-      }<button class="x" data-act="close" aria-label="${tr('닫기', 'Close')}" title="${tr('닫기', 'Close')}">${ic('close')}</button></div>
+      <div class="top">${img ? '' : sticker(item, 44, b, null)}<h2>${titleWithPen(item.name, canRename && this._sheetMode !== 'name' ? `<button class="pen" data-act="name" aria-label="${tr('이름 바꾸기', 'Rename')}" title="${tr('이름 바꾸기', 'Rename')}"${busy}>${ic('pencil')}</button>` : '')}</h2><button class="x" data-act="close" aria-label="${tr('닫기', 'Close')}" title="${tr('닫기', 'Close')}">${ic('close')}</button></div>
       ${img ? `<img class="photo" src="${img}" alt="">` : ''}
       <div class="rows"><div class="row"><b>${tr('칸', 'Shelf')}</b><span>${esc(zone?.name ?? INBOX())}</span></div>
       ${item.purchased_at ? `<div class="row"><b>${tr('산 날', 'Bought')}</b><span>${md(item.purchased_at)}${item.store ? ` · ${esc(item.store)}` : ''}</span></div>` : ''}
