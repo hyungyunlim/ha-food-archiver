@@ -8,7 +8,7 @@ The Home Assistant side of [Food Archiver](https://food.social-archive.org/?lang
 
 ## What you get
 
-**The integration** (`custom_components/food_archiver`, installable with HACS)
+**The integration** (`custom_components/food_archiver`, installable from the Home Assistant Marketplace)
 
 - Sensors: expiring soon, running low, stock, shopping list, recipes ready to cook, receipts waiting for confirmation.
 - Shopping lists as Home Assistant to-do lists, one per store your household shops at, kept in sync both ways.
@@ -30,16 +30,18 @@ The Food Archiver server draws every screen in your household's language (Englis
 
 ## Install the integration
 
-1. HACS → ⋮ → **Custom repositories** → add `https://github.com/hyungyunlim/ha-food-archiver` as an **Integration**, install **Food Archiver**, then restart Home Assistant.
-   Without HACS, copy `custom_components/food_archiver` to `/config/custom_components/`.
-2. **Settings → Devices & services → Add integration → Food Archiver**. Leave the token empty: the next screen shows a QR code.
+1. **Settings → Marketplace → Add from link**, enter `hyungyunlim/ha-food-archiver`, then open **Food Archiver** and select **Install** (Home Assistant 2026.11 and later; adding a link asks you to connect GitHub once).
+   On 2026.9 or 2026.10, use HACS → ⋮ → **Custom repositories** (type **Integration**) and restart. Without either, copy `custom_components/food_archiver` to `/config/custom_components/` and restart.
+2. The setup opens after installing (or **Settings → Devices & services → Add integration → Food Archiver**). Leave the token empty: the next screen shows a QR code.
 3. In the Food Archiver app: **Settings → Connect a device**, and scan the QR code. Done.
 
 The server address defaults to the Food Archiver service; change it with **Reconfigure** on the integration if you run your own. If the connection is removed in the app, Home Assistant asks you to re-authenticate and shows a new QR code.
 
+New versions are published as GitHub releases and appear under **Settings → Updates** (the Marketplace checks repositories added from a link every 48 hours). Restart Home Assistant after updating; a repair offers to do it.
+
 ## Set up the panel (optional)
 
-You need Home Assistant OS (or another install where Home Assistant can run `python3` shell commands), the ESPHome add-on, and the integration above.
+You need Home Assistant OS (or another install where Home Assistant can run `python3` shell commands), the ESPHome app (add-on), and the integration above.
 
 1. **Home Assistant side.** Copy `panel/panel.py` to `/config/food_archiver/panel.py` and `panel/food_archiver.yaml` to `/config/packages/food_archiver.yaml`.
    Packages must be on in `configuration.yaml`:
@@ -95,7 +97,7 @@ MIT (see `LICENSE`), except `panel/esphome/components/it8951/`, a modified copy 
 
 ### 들어 있는 것
 
-**통합** (`custom_components/food_archiver`, HACS로 설치)
+**통합** (`custom_components/food_archiver`, Home Assistant 마켓플레이스로 설치)
 
 - 센서: 곧 끝나요, 조금 남음, 재고, 장보기, 바로 만들 수 있는 레시피, 확인 대기 영수증.
 - 장보기를 Home Assistant 할 일 목록으로: 가구가 장보는 곳마다 하나, 양쪽으로 맞춰짐.
@@ -113,15 +115,18 @@ MIT (see `LICENSE`), except `panel/esphome/components/it8951/`, a modified copy 
 
 ### 통합 설치
 
-1. HACS → ⋮ → **사용자 지정 저장소**에 `https://github.com/hyungyunlim/ha-food-archiver`(유형: Integration)를 더하고 **Food Archiver**를 설치한 뒤 HA를 재시작합니다. HACS 없이 쓰려면 `custom_components/food_archiver`를 `/config/custom_components/`로 복사합니다.
-2. **설정 → 기기 및 서비스 → 통합 추가 → Food Archiver**. 토큰 칸은 비워 두면 다음 화면에 QR이 나옵니다.
+1. **설정 → 마켓플레이스 → 링크로 추가**에 `hyungyunlim/ha-food-archiver`를 넣고, **Food Archiver**를 열어 **설치**합니다(Home Assistant 2026.11부터. 링크로 추가할 때 GitHub 연결을 한 번 묻습니다).
+   2026.9·2026.10에서는 HACS → ⋮ → **사용자 지정 저장소**(유형: Integration)로 설치하고 재시작합니다. 둘 다 없으면 `custom_components/food_archiver`를 `/config/custom_components/`로 복사하고 재시작합니다.
+2. 설치하면 설정 화면이 열립니다(또는 **설정 → 기기 및 서비스 → 통합 추가 → Food Archiver**). 토큰 칸은 비워 두면 다음 화면에 QR이 나옵니다.
 3. 프리고 앱의 **설정 → 기기 연결**에서 그 QR을 찍으면 끝입니다.
 
 서버 주소는 프리고 서비스가 기본값이고, 통합의 **재구성**으로 바꿉니다. 앱에서 연결을 끊으면 HA가 재인증을 묻고 새 QR을 보여 줍니다.
 
+새 버전은 GitHub 릴리스로 내고, **설정 → 업데이트**에 나옵니다(마켓플레이스는 링크로 더한 저장소를 48시간마다 확인). 업데이트한 뒤 HA를 재시작합니다(수리 알림이 재시작을 대신해 줍니다).
+
 ### 패널 설치(선택)
 
-Home Assistant OS(또는 셸 명령으로 `python3`를 돌릴 수 있는 설치), ESPHome 애드온, 위의 통합이 있어야 합니다.
+Home Assistant OS(또는 셸 명령으로 `python3`를 돌릴 수 있는 설치), ESPHome 앱(애드온), 위의 통합이 있어야 합니다.
 
 1. **HA 쪽.** `panel/panel.py`를 `/config/food_archiver/panel.py`로, `panel/food_archiver.yaml`을 `/config/packages/food_archiver.yaml`로 복사합니다. `configuration.yaml`에 `homeassistant: packages: !include_dir_named packages`가 있어야 합니다. HA를 재시작합니다(또는 셸 명령·타이머·입력 불리언·자동화 다시 읽기).
    `panel.py`는 통합의 서버 주소와 토큰을 쓰고, 패널이 화면을 받으러 올 주소(이 기기의 공유기 쪽 주소, 포트 8123)를 스스로 찾습니다. 직접 정하려면 `/config/food_archiver/settings.json`에 `{"lan": "http://<HA-IP>:8123/local/food-archiver"}`처럼 적습니다(`server`, `token`도 받음).
