@@ -78,7 +78,7 @@ The firmware and the screens are made for the reTerminal E1003 (10.3", 1872 × 1
 ## Development
 
 ```bash
-uv run --no-project --python 3.14 --with pytest-homeassistant-custom-component --with homeassistant==2026.9.4 python -m pytest tests -q -o asyncio_mode=auto
+uv run --no-project --python 3.14 --with pytest-homeassistant==2026.12.2 python -m pytest tests -q -o asyncio_mode=auto -p no:respx
 ```
 
 ## License

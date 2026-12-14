@@ -1,19 +1,21 @@
 """통합을 진짜 HA(집과 같은 판) 안에서 띄워 보는 확인. 서버는 가짜(aioclient_mock).
 
 돌리기(ha/ 에서, HA를 재시작하지 않고 통합 코드를 확인하는 자리):
-  uv run --no-project --python 3.14 --with pytest-homeassistant-custom-component --with homeassistant==2026.9.4 \
-    python -m pytest tests -q -o asyncio_mode=auto
+  uv run --no-project --python 3.14 --with pytest-homeassistant==2026.12.2 \
+    python -m pytest tests -q -o asyncio_mode=auto -p no:respx
+pytest-homeassistant는 HA 코어가 내는 시험 패키지라 HA와 같은 번호를 쓴다(집 HA를 올리면 같이 올림).
 """
 
 import hashlib
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events, mock_component
+import voluptuous as vol
+from pytest_homeassistant.common import MockConfigEntry, async_capture_events, mock_component
 
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers import entity_registry as er
 
 # 여기서 먼저 불러야 HA가 시험용 설정 폴더의 custom_components 대신 이 저장소 것을 쓴다(python -m pytest로 ha/가 경로에 있음).
 from custom_components.food_archiver.const import DOMAIN
@@ -139,7 +141,7 @@ async def test_services(hass, aioclient_mock):
     assert await call("add_shopping", text="두부") == ("POST", "/shopping", {"text": "두부", "channel": "any"})
     assert len(events) == 4  # 동작마다 패널에 다시 받으라고 알림
     for service, data in (("edit", {"item_id": "a"}), ("add_shopping", {"channel": "any"}), ("add_shopping", {"text": "x", "channel": "emart"})):
-        with pytest.raises(cv.vol.Invalid):
+        with pytest.raises(vol.Invalid):
             await hass.services.async_call(DOMAIN, service, data, blocking=True)
 
 
@@ -195,7 +197,7 @@ async def test_places(hass, aioclient_mock, hass_ws_client):
     with pytest.raises(ServiceValidationError, match="첫 장소"):
         await hass.services.async_call(DOMAIN, "remove_place", {"place_id": "p1"}, blocking=True)
     for service, data in (("remove_place", {"place_id": "../family"}), ("rename_zone", {"zone_id": "z9", "name": "  "}), ("add_zone", {"place_id": "p9", "name": "x", "column": "선반", "kind": "attic"})):
-        with pytest.raises(cv.vol.Invalid):
+        with pytest.raises(vol.Invalid):
             await hass.services.async_call(DOMAIN, service, data, blocking=True)
 
     # 카드의 보관 장소 화면이 읽는 것: 서버 GET /places 그대로
